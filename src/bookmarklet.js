@@ -346,6 +346,10 @@
       button:hover { background:#555 }
       button[aria-pressed="true"] { background:#2a9d8f; color:#fff }
       .bar > span { color:#aaa; padding:0 4px }
+      .grip { cursor:grab; user-select:none; touch-action:none; border-radius:3px }
+      .grip:hover { color:#fff }
+      .grip:focus-visible { outline:2px solid #2a9d8f }
+      .grip:active { cursor:grabbing }
       .panel { margin-top:6px; max-height:40vh; overflow:auto; background:#222; color:#ddd;
                border-radius:8px; font:12px system-ui, sans-serif; box-shadow:0 2px 10px #0006 }
       table { border-collapse:collapse; width:100% }
@@ -373,7 +377,7 @@
       tbody tr.dragging { opacity:.4 }
     </style>
     <div class="bar" role="toolbar" aria-label="anno">
-      <span>anno</span>
+      <span class="grip" role="button" tabindex="0" aria-label="Move anno toolbar. Drag, or use arrow keys (Shift for larger steps)." title="Drag to move (or arrow keys)">⠿ anno</span>
       <button data-tool="rect" aria-pressed="true" title="Draw rectangles">▭ Rect</button>
       <button data-tool="circle" aria-pressed="false" title="Draw circles / ellipses">◯ Circle</button>
       <button data-act="delete" title="Delete selected region (Del)">🗑</button>
@@ -666,6 +670,58 @@
   });
   document.documentElement.appendChild(host);
 
+  // Move the toolbar by dragging or with arrow keys on the grip; keep it on screen and remember it.
+  const POS_KEY = "anno:toolbar-pos";
+  const placeHost = (left, top) => {
+    // The grip sits at the left edge, so keep that edge on screen.
+    const L = Math.min(Math.max(left, 0), Math.max(0, innerWidth - 80));
+    const T = Math.min(Math.max(top, 0), innerHeight - 30);
+    css(host, { left: `${L}px`, top: `${T}px`, right: "auto" });
+  };
+  const savePos = () => {
+    const r = host.getBoundingClientRect();
+    try { localStorage.setItem(POS_KEY, JSON.stringify({ left: r.left, top: r.top })); } catch {}
+  };
+  const moved = () => host.style.right === "auto";
+  try {
+    const pos = JSON.parse(localStorage.getItem(POS_KEY));
+    if (pos && Number.isFinite(pos.left) && Number.isFinite(pos.top)) placeHost(pos.left, pos.top);
+  } catch {}
+  const onResize = () => {
+    if (!moved()) return;
+    const r = host.getBoundingClientRect();
+    placeHost(r.left, r.top);
+  };
+  addEventListener("resize", onResize);
+
+  const grip = shadow.querySelector(".grip");
+  let grab = null;
+  grip.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const r = host.getBoundingClientRect();
+    grab = { dx: e.clientX - r.left, dy: e.clientY - r.top };
+    grip.setPointerCapture(e.pointerId);
+  });
+  grip.addEventListener("pointermove", (e) => {
+    if (grab) placeHost(e.clientX - grab.dx, e.clientY - grab.dy);
+  });
+  grip.addEventListener("pointerup", () => {
+    if (!grab) return;
+    grab = null;
+    savePos();
+  });
+  grip.addEventListener("keydown", (e) => {
+    const step = e.shiftKey ? 40 : 10;
+    const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
+    if (!d) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const r = host.getBoundingClientRect();
+    placeHost(r.left + d[0], r.top + d[1]);
+    savePos();
+  });
+
   const onKey = (e) => {
     const t = e.composedPath()[0];
     if (!active || t.isContentEditable || /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName)) return;
@@ -688,6 +744,7 @@
       if (l.restorePosition) l.restorePosition.style.position = "";
     });
     document.removeEventListener("keydown", onKey, true);
+    removeEventListener("resize", onResize);
     host.remove();
     delete window[KEY];
   };
