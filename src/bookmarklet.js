@@ -106,6 +106,41 @@
   const pct = (n) => `${(n * 100).toFixed(3)}%`;
   const depthColor = (depth) => COLORS[depth % COLORS.length];
 
+  // Elements that cannot hold child elements get their overlay appended to a container instead.
+  const NO_CHILDREN = /^(img|svg|canvas|video|iframe|object|embed|input|textarea|select|table|thead|tbody|tfoot|tr|colgroup)$/i;
+  const isReplaced = (node) => NO_CHILDREN.test(node.tagName);
+
+  // A short readable name: aria-label, alt, #id, or tag.class.
+  const describeEl = (node) => {
+    const tag = node.tagName.toLowerCase();
+    const first = typeof node.className === "string" ? node.className.trim().split(/\s+/)[0] : "";
+    return node.getAttribute("aria-label") || node.getAttribute("alt") || (node.id ? `${tag}#${node.id}` : first ? `${tag}.${first}` : tag);
+  };
+
+  // A CSS selector that finds this element again on a later visit.
+  const cssPath = (node) => {
+    const parts = [];
+    for (let n = node; n && n.nodeType === 1 && n !== document.documentElement; n = n.parentElement) {
+      if (n.id && document.querySelectorAll(`#${CSS.escape(n.id)}`).length === 1) {
+        parts.unshift(`#${CSS.escape(n.id)}`);
+        break;
+      }
+      if (n === document.body) { parts.unshift("body"); break; }
+      const same = [...n.parentElement.children].filter((c) => c.tagName === n.tagName);
+      const tag = n.tagName.toLowerCase();
+      parts.unshift(same.length > 1 ? `${tag}:nth-of-type(${same.indexOf(n) + 1})` : tag);
+    }
+    return parts.join(" > ");
+  };
+
+  // Saved id for a target: images, SVGs, canvases and videos use their source/id; any other
+  // container is identified by where it sits in the page.
+  const identFor = (node) => {
+    if (isReplaced(node)) return stableId(node);
+    const id = `container:${cssPath(node)}`;
+    return { id, legacy: id };
+  };
+
   // Nearest non-inline ancestor so the absolutely positioned layer has a real box.
   const containerFor = (img) => {
     let p = img.parentElement;
@@ -116,7 +151,10 @@
   };
 
   const createLayer = (img, ident) => {
-    const parent = containerFor(img);
+    // A container hosts its own overlay and covers all of its content (including scrolled content);
+    // an image-like element gets an overlay on top of it, hosted by its parent.
+    const inside = !isReplaced(img);
+    const parent = inside ? img : containerFor(img);
     const restorePosition = getComputedStyle(parent).position === "static" ? parent : null;
     if (restorePosition) restorePosition.style.position = "relative";
 
@@ -127,16 +165,26 @@
       {
         "data-anno-layer": "",
         role: "group",
-        "aria-label": `Annotations for ${img.alt || img.getAttribute("aria-label") || src}`,
+        "aria-label": `Annotations for ${inside ? describeEl(img) : img.alt || img.getAttribute("aria-label") || src}`,
       },
       { position: "absolute", zIndex: 2147483000, pointerEvents: "auto", touchAction: "none" },
     );
     parent.appendChild(layer);
 
     const nodeRegion = new WeakMap();
-    const state = { img, parent, layer, root, src, restorePosition, nodes: new Map(), nodeRegion, persist: img.getAttribute("data-anno-persist") !== "false" };
+    const state = { img, inside, name: inside ? describeEl(img) : img.alt || img.getAttribute("aria-label") || src, tag: img.tagName.toLowerCase(), picked: false, parent, layer, root, src, restorePosition, nodes: new Map(), nodeRegion, persist: img.getAttribute("data-anno-persist") !== "false" };
 
     const place = () => {
+      if (inside) {
+        // Measure the content without our own layer, so the layer can shrink as well as grow.
+        const shown = layer.style.display;
+        layer.style.display = "none";
+        const w = Math.max(img.scrollWidth, img.clientWidth);
+        const h = Math.max(img.scrollHeight, img.clientHeight);
+        layer.style.display = shown;
+        css(layer, { left: "0px", top: "0px", width: `${w}px`, height: `${h}px` });
+        return;
+      }
       const ir = img.getBoundingClientRect();
       const pr = parent.getBoundingClientRect();
       css(layer, {
@@ -149,7 +197,7 @@
     place();
     state.observer = new ResizeObserver(place);
     state.observer.observe(img);
-    state.observer.observe(parent);
+    if (parent !== img) state.observer.observe(parent);
 
     // Read a CSS-resized shape back into the model (as fractions of its parent).
     const watchResize = (region, node, host) => {
@@ -497,7 +545,7 @@
   const exportAll = () => ({
     page: location.href,
     title: document.title,
-    images: layers.map((l) => ({ src: l.src, regions: l.root.children.map(strip) })),
+    images: layers.map((l) => ({ src: l.src, tag: l.tag, regions: l.root.children.map(strip) })),
   });
 
   // Toolbar lives in a shadow root so page styles can't affect it.
@@ -562,7 +610,8 @@
       .outline input[type="number"] { width:44px }
       .outline .item button { padding:1px 6px }
       .outline button[disabled] { opacity:.3; cursor:default }
-      .outline .img-title { color:#aaa; margin:6px 0 2px; font-weight:600 }
+      .outline .img-title { color:#aaa; margin:6px 0 2px; font-weight:600; display:flex; gap:8px; align-items:center }
+      .outline .img-title button { margin-left:auto; padding:1px 6px; font-weight:400 }
       .outline .none { color:#999; margin:4px 0 }
       .bulk { display:flex; flex-wrap:wrap; gap:6px 8px; align-items:flex-end; padding-bottom:6px; margin-bottom:6px;
               border-bottom:1px solid #333 }
@@ -626,6 +675,7 @@
       <span class="grip" role="button" tabindex="0" aria-label="Move anno toolbar. Drag, or use arrow keys (Shift for larger steps)." title="Drag to move (or arrow keys)">⠿ anno</span>
       <button data-tool="rect" aria-pressed="true" title="Draw rectangles">▭ Rect</button>
       <button data-tool="circle" aria-pressed="false" title="Draw circles / ellipses">◯ Circle</button>
+      <button data-act="pick" aria-pressed="false" title="Attach the overlay to any element: hover and click (Up/Down = parent/child, Esc cancels)">⌖ Pick</button>
       <button data-act="undo" title="Undo (Ctrl/Cmd+Z)" aria-label="Undo" disabled>↶</button>
       <button data-act="redo" title="Redo (Ctrl/Cmd+Shift+Z)" aria-label="Redo" disabled>↷</button>
       <button data-act="delete" title="Delete selected region (Del)">🗑</button>
@@ -636,7 +686,7 @@
     <div class="panel">
       <form aria-label="Annotated regions" autocomplete="off">
         <table>
-          <thead><tr><th class="pick"></th><th class="img">Img</th><th title="Nesting depth: 1 = top level">Level</th><th>Shape</th><th title="ARIA role of the region">Role</th><th>Label</th>
+          <thead><tr><th class="pick"></th><th class="img">Layer</th><th title="Nesting depth: 1 = top level">Level</th><th>Shape</th><th title="ARIA role of the region">Role</th><th>Label</th>
             <th title="% of parent">X</th><th title="% of parent">Y</th><th title="% of parent">W</th><th title="% of parent">H</th><th></th></tr></thead>
           <tbody></tbody>
         </table>
@@ -791,16 +841,24 @@
 
     const parts = [];
     layers.forEach((l, i) => {
-      if (layers.length > 1) {
+      if (layers.length > 1 || l.picked || l.inside) {
         const title = el("div", { class: "img-title" });
-        title.textContent = `Image ${i + 1}`;
+        const name = el("span");
+        name.textContent = `${l.inside ? "Container" : "Image"} ${i + 1}: ${l.name}`;
+        name.title = l.src;
+        title.appendChild(name);
+        if (l.picked) {
+          const detach = el("button", { type: "button", "data-o-act": "detach", "data-layer": String(i), title: "Remove the overlay from this element (its saved regions are kept)" });
+          detach.textContent = "Detach";
+          title.appendChild(detach);
+        }
         parts.push(title);
       }
       if (l.root.children.length) parts.push(build(l.root.children, 0));
     });
     if (!parts.some((n) => n.tagName === "UL")) {
       const none = el("div", { class: "none" });
-      none.textContent = "No regions yet.";
+      none.textContent = layers.length ? "No regions yet." : "No overlay yet. Use ⌖ Pick to attach one to any element.";
       parts.push(none);
     }
     const add = el("button", { type: "button", "data-o-act": "add-root", title: "Add a top-level region" });
@@ -883,6 +941,11 @@
   outlineEl.addEventListener("click", (e) => {
     const b = e.target.closest?.("[data-o-act]");
     if (!b) return;
+    if (b.dataset.oAct === "detach") {
+      const l = layers[+b.dataset.layer];
+      if (l) detachLayer(l);
+      return;
+    }
     if (b.dataset.oAct === "add-root") {
       const layer = (selected && layerOf(selected)) || layers[0];
       if (layer) focusItem(addRegion(layer, null), "textarea");
@@ -1122,7 +1185,8 @@
         }));
         pickCell.firstChild.checked = picked.has(r);
         if (picked.has(r)) tr.dataset.picked = "true";
-        cell(i + 1, "img");
+        const layerCell = cell(i + 1, "img");
+        layerCell.title = l.name;
         const levelInput = el("input", {
           type: "number", name: "level", min: "1", max: String(MAX_LEVEL - heightOf(r) + 1), step: "1",
           "aria-label": `Level of region ${rowRegions.length}. Changing it re-nests the region; levels deeper than the row above get empty wrapper regions.`,
@@ -1519,7 +1583,8 @@
     if (b.dataset.tool) {
       tool = b.dataset.tool;
       shadow.querySelectorAll("[data-tool]").forEach((t) => t.setAttribute("aria-pressed", String(t === b)));
-    } else if (b.dataset.view) setView(b.dataset.view);
+    } else if (b.dataset.act === "pick") togglePick();
+    else if (b.dataset.view) setView(b.dataset.view);
     else if (b.dataset.act === "undo") undo();
     else if (b.dataset.act === "redo") redo();
     else if (b.dataset.act === "delete") removeSelected();
@@ -1693,6 +1758,7 @@
   };
 
   const destroy = () => {
+    stopPick();
     layers.forEach((l) => {
       l.observer.disconnect();
       l.layer.remove();
@@ -1705,15 +1771,161 @@
     delete window[KEY];
   };
 
+  // ---- Attaching to any container ----
+  const pickedKey = `anno:containers:${pageKey}`;
+  const readPicked = () => {
+    try {
+      const list = JSON.parse(localStorage.getItem(pickedKey));
+      return Array.isArray(list) ? list.filter((x) => typeof x === "string") : [];
+    } catch {
+      return [];
+    }
+  };
+  const writePicked = () => {
+    try {
+      localStorage.setItem(pickedKey, JSON.stringify(layers.filter((l) => l.picked).map((l) => cssPath(l.img))));
+    } catch {}
+  };
+
+  // Layers changed: the saved history no longer lines up, so start it afresh.
+  const layersChanged = () => {
+    history.entries = [];
+    history.index = -1;
+    onChange();
+    record(true);
+  };
+
+  const attach = (node, picked) => {
+    if (layers.some((l) => l.img === node)) return null;
+    const layer = createLayer(node, identFor(node));
+    layer.picked = picked;
+    layers.push(layer);
+    return layer;
+  };
+
+  const detachLayer = (l) => {
+    l.observer.disconnect();
+    l.shapeObserver?.disconnect();
+    l.layer.remove();
+    if (l.restorePosition) l.restorePosition.style.position = "";
+    layers.splice(layers.indexOf(l), 1);
+    if (selected && !layers.some((x) => x.nodes.has(selected))) selected = null;
+    writePicked();
+    layersChanged();
+  };
+
+  let pick = null;
+  const stopPick = () => {
+    if (!pick) return;
+    for (const [type, fn] of pick.listeners) removeEventListener(type, fn, true);
+    pick.box.remove();
+    pick = null;
+    shadow.querySelector('[data-act="pick"]')?.setAttribute("aria-pressed", "false");
+  };
+
+  const startPick = () => {
+    if (pick) return;
+    const box = el("div", { "data-anno-pick": "" }, {
+      position: "fixed", zIndex: 2147483646, pointerEvents: "none", boxSizing: "border-box",
+      border: "2px dashed #2a9d8f", background: "rgba(42,157,143,.15)", display: "none",
+    });
+    const tip = el("div", {}, {
+      position: "absolute", left: "0", top: "0", transform: "translateY(-100%)", whiteSpace: "nowrap",
+      font: "12px/1.4 system-ui, sans-serif", color: "#fff", background: "#2a9d8f", padding: "2px 6px", borderRadius: "3px",
+    });
+    box.appendChild(tip);
+    document.documentElement.appendChild(box);
+    pick = { box, tip, chain: [], listeners: [] };
+    shadow.querySelector('[data-act="pick"]')?.setAttribute("aria-pressed", "true");
+
+    const current = () => pick.chain[pick.chain.length - 1];
+    const draw = (note) => {
+      const node = current();
+      if (!node) { box.style.display = "none"; return; }
+      const r = node.getBoundingClientRect();
+      css(box, { display: "block", left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
+      const exists = layers.some((l) => l.img === node);
+      tip.textContent = `${note || (exists ? "Already has an overlay: " : "")}${describeEl(node)}  ${Math.round(r.width)}×${Math.round(r.height)}  ·  click or Enter to attach · ↑ parent · ↓ child · Esc cancels`;
+      // Keep the hint on screen even when the element starts above or left of the viewport.
+      css(tip, {
+        top: r.top < 28 ? `${Math.max(0, -r.top) + 2}px` : "0",
+        left: `${Math.max(0, -r.left) + 2}px`,
+        transform: r.top < 28 ? "none" : "translateY(-100%)",
+        maxWidth: "calc(100vw - 12px)",
+        whiteSpace: "normal",
+      });
+    };
+    const owned = (n) => n.closest("[data-anno-layer], [data-anno-toolbar], [data-anno-pick]");
+    const under = (e) => document.elementsFromPoint(e.clientX, e.clientY).find((n) => n !== document.documentElement && !owned(n)) || null;
+
+    const on = (type, fn) => {
+      pick.listeners.push([type, fn]);
+      addEventListener(type, fn, true);
+    };
+    const swallow = (e) => {
+      if (owned(e.composedPath()[0] instanceof Element ? e.composedPath()[0] : document.body)) return false;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      return true;
+    };
+    on("mousemove", (e) => {
+      const node = under(e);
+      if (node && node !== current()) { pick.chain = [node]; draw(); }
+    });
+    for (const type of ["pointerdown", "mousedown", "mouseup", "pointerup"]) on(type, swallow);
+    on("click", (e) => {
+      if (!swallow(e)) return;
+      confirmPick();
+    });
+    on("scroll", () => draw());
+    on("resize", () => draw());
+    on("keydown", (e) => {
+      if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); return stopPick(); }
+      if (e.key === "Enter") { e.preventDefault(); e.stopImmediatePropagation(); return confirmPick(); }
+      const up = e.key === "ArrowUp" || e.key === "[";
+      const down = e.key === "ArrowDown" || e.key === "]";
+      if (!up && !down) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (up) {
+        const parent = current()?.parentElement;
+        if (parent && parent !== document.documentElement) pick.chain.push(parent);
+      } else if (pick.chain.length > 1) pick.chain.pop();
+      draw();
+    });
+
+    const confirmPick = () => {
+      const node = current();
+      if (!node) return;
+      if (layers.some((l) => l.img === node)) return draw();
+      stopPick();
+      const layer = attach(node, true);
+      writePicked();
+      layersChanged();
+      layer?.layer.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    };
+    draw("Hover an element. ");
+  };
+  const togglePick = () => (pick ? stopPick() : startPick());
+
   const targets = [...document.querySelectorAll("img, svg, canvas, video")].filter((n) => {
     const r = n.getBoundingClientRect();
     return r.width >= MIN_IMG && r.height >= MIN_IMG && !n.closest("[data-anno-layer], [data-anno-toolbar]");
   });
-  targets.forEach((img) => layers.push(createLayer(img, stableId(img))));
+  targets.forEach((img) => attach(img, false));
+  // Any element marked data-anno is a container to annotate, and so is any container picked on an earlier visit.
+  document.querySelectorAll("[data-anno]").forEach((n) => {
+    if (!n.closest("[data-anno-layer], [data-anno-toolbar]")) attach(n, false);
+  });
+  for (const selector of readPicked()) {
+    try {
+      const node = document.querySelector(selector);
+      if (node && !node.closest("[data-anno-layer], [data-anno-toolbar]") && !layers.some((l) => l.img === node)) attach(node, true);
+    } catch {}
+  }
   onChange();
   if (loadHistory()) updateHistoryUI();
   else record(true);
-  if (!targets.length) alert("anno: no images found on this page.");
-
+  if (!layers.length) startPick();
   window[KEY] = { toggle, destroy, export: exportAll };
 })();
