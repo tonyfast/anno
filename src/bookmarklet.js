@@ -9,7 +9,20 @@
   const MAX_LEVEL = 6;
   const MIN_IMG = 80;
   const COLORS = ["#e63946", "#2a9d8f", "#f4a261", "#457b9d", "#8e44ad", "#d4a017"];
-  const storeKey = (src) => `anno:${location.href.split("#")[0]}|${src}`;
+  // Everything is stored per page (URL without the #fragment), and per element within the page.
+  const pageKey = location.href.split("#")[0];
+  const storeKey = (id) => `anno:${pageKey}|${id}`;
+  const historyKey = `anno:history:${pageKey}`;
+
+  // A stable id for each element: its source URL, else its id, else its tag. Repeats get a
+  // numeric suffix so two elements on one page never share a saved record.
+  const idCounts = new Map();
+  const stableId = (node) => {
+    const base = node.currentSrc || node.src || (node.id ? `#${node.id}` : node.tagName.toLowerCase());
+    const n = idCounts.get(base) || 0;
+    idCounts.set(base, n + 1);
+    return { id: n ? `${base}~${n}` : base, legacy: node.currentSrc || node.src || node.id || "element" };
+  };
 
   let tool = "rect";
   let active = true;
@@ -95,12 +108,12 @@
     return p || document.body;
   };
 
-  const createLayer = (img) => {
+  const createLayer = (img, ident) => {
     const parent = containerFor(img);
     const restorePosition = getComputedStyle(parent).position === "static" ? parent : null;
     if (restorePosition) restorePosition.style.position = "relative";
 
-    const src = img.currentSrc || img.src || img.id || "element";
+    const src = ident.id;
     const root = { children: [] };
     const layer = el(
       "div",
@@ -113,7 +126,7 @@
     );
     parent.appendChild(layer);
 
-    const state = { img, parent, layer, root, src, restorePosition, nodes: new Map() };
+    const state = { img, parent, layer, root, src, restorePosition, nodes: new Map(), persist: img.getAttribute("data-anno-persist") !== "false" };
 
     const place = () => {
       const ir = img.getBoundingClientRect();
@@ -263,7 +276,9 @@
         return null;
       }
     };
-    const saved = persist && load(localStorage.getItem(storeKey(src)));
+    const read = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
+    // Older versions keyed id-less elements as "element"; still read that for the first such element.
+    const saved = persist && (load(read(storeKey(src))) || (src === ident.legacy || src === img.tagName.toLowerCase() ? load(read(storeKey(ident.legacy))) : null));
     root.children = saved || load(img.getAttribute("data-anno-regions")) || [];
     render();
 
@@ -904,6 +919,40 @@
 
   const stamp = (t) => new Date(t).toLocaleTimeString([], { hour12: false });
 
+  const saveHistory = () => {
+    if (!layers.some((l) => l.persist)) return;
+    const payload = (entries, index) => JSON.stringify({ index, entries });
+    let entries = history.entries, index = history.index;
+    for (;;) {
+      try {
+        localStorage.setItem(historyKey, payload(entries, index));
+        return;
+      } catch {
+        // Out of space: drop the oldest half and retry.
+        if (entries.length <= 2) return;
+        const cut = Math.ceil(entries.length / 2);
+        entries = entries.slice(cut);
+        index = Math.max(0, index - cut);
+      }
+    }
+  };
+
+  // Resume the saved history only if its current state matches what was just loaded.
+  const loadHistory = () => {
+    if (!layers.some((l) => l.persist)) return false;
+    try {
+      const saved = JSON.parse(localStorage.getItem(historyKey));
+      const top = saved?.entries?.[saved.index];
+      if (!top || top.snap.join("\u0001") !== snapshot().join("\u0001")) return false;
+      if (!saved.entries.every((e) => Array.isArray(e.snap) && e.snap.length === layers.length)) return false;
+      history.entries = saved.entries.slice(-HISTORY_MAX);
+      history.index = Math.min(saved.index, history.entries.length - 1);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
   const record = (initial = false) => {
     if (restoring) return;
     const snap = snapshot();
@@ -928,6 +977,7 @@
       history.index = history.entries.length - 1;
     }
     updateHistoryUI();
+    saveHistory();
   };
 
   const selectedPath = () => {
@@ -965,6 +1015,7 @@
     }
     history.index = index;
     updateHistoryUI();
+    saveHistory();
   };
   const undo = () => restoreTo(history.index - 1);
   const redo = () => restoreTo(history.index + 1);
@@ -1614,9 +1665,10 @@
     const r = n.getBoundingClientRect();
     return r.width >= MIN_IMG && r.height >= MIN_IMG && !n.closest("[data-anno-layer], [data-anno-toolbar]");
   });
-  targets.forEach((img) => layers.push(createLayer(img)));
+  targets.forEach((img) => layers.push(createLayer(img, stableId(img))));
   onChange();
-  record(true);
+  if (loadHistory()) updateHistoryUI();
+  else record(true);
   if (!targets.length) alert("anno: no images found on this page.");
 
   window[KEY] = { toggle, destroy, export: exportAll };
