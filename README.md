@@ -15,7 +15,7 @@ Open `dist/index.html`. The page starts anno on an example SVG without installin
 - Drag on an image to draw a region. Drawing inside a region nests the new one.
 - Type a label and press Enter. Double-click a region to relabel it.
 - Click a region to select it; Delete removes it.
-- A form under the toolbar holds a table of every region. Its shape (select) and text (input) fields edit the region live; the box is shown read-only. Focusing a row selects the region.
+- A form under the toolbar holds a table of every region. Its shape (select), text, and X/Y/W/H box (numbers, % of the parent) fields edit the region live; box values are clamped to stay inside the parent. Focusing a row selects the region.
 - **Copy JSON** exports nested regions as fractions (0–1) of their parent.
 - Annotations are saved in `localStorage` per page and image.
 

@@ -322,6 +322,7 @@
                       border-radius:4px; padding:2px 4px; box-sizing:border-box }
       input:focus, select:focus { outline:2px solid #2a9d8f; border-color:transparent }
       input[name="label"] { width:150px }
+      input[type="number"] { width:58px }
       tbody tr { cursor:pointer }
       tbody tr:hover { background:#333 }
       tbody tr[aria-selected="true"] { background:#2a9d8f55 }
@@ -340,7 +341,8 @@
     <div class="panel">
       <form aria-label="Annotated regions" autocomplete="off">
         <table>
-          <thead><tr><th>Img</th><th>Shape</th><th>Text</th><th>Box (% of parent)</th></tr></thead>
+          <thead><tr><th>Img</th><th>Shape</th><th>Text</th>
+            <th title="% of parent">X</th><th title="% of parent">Y</th><th title="% of parent">W</th><th title="% of parent">H</th></tr></thead>
           <tbody></tbody>
         </table>
       </form>
@@ -355,6 +357,7 @@
     fromTable = true;
     try { fn(); } finally { fromTable = false; }
   };
+  const BOX_KEYS = ["x", "y", "w", "h"];
   const layerOf = (region) => layers.find((l) => l.nodes.has(region));
 
   onChange = () => {
@@ -397,8 +400,14 @@
         });
         input.value = r.label || "";
         text.appendChild(input);
-        const n = (v) => Math.round(v * 100);
-        cell(`${n(r.x)}, ${n(r.y)}, ${n(r.w)}×${n(r.h)}`);
+        for (const k of ["x", "y", "w", "h"]) {
+          const num = el("input", {
+            type: "number", name: k, min: k === "w" || k === "h" ? "0.1" : "0", max: "100", step: "0.1",
+            "aria-label": `${k.toUpperCase()} of region ${rowRegions.length}, percent of parent`,
+          });
+          num.value = String(+(r[k] * 100).toFixed(1));
+          cell("").appendChild(num);
+        }
         rows.push(tr);
         walk(r.children, depth + 1);
       });
@@ -406,7 +415,7 @@
     });
     if (!rows.length) {
       const tr = el("tr", {}, { cursor: "default" });
-      const td = el("td", { colspan: "4" });
+      const td = el("td", { colspan: "7" });
       td.className = "empty";
       td.textContent = "No regions yet. Drag on an image to draw one.";
       tr.appendChild(td);
@@ -434,8 +443,23 @@
     if (!l) return;
     if (e.target.name === "label") region.label = e.target.value.trim();
     else if (e.target.name === "shape") region.shape = e.target.value;
+    else if (BOX_KEYS.includes(e.target.name)) {
+      const v = e.target.valueAsNumber / 100;
+      if (!Number.isFinite(v)) return;
+      const k = e.target.name;
+      const size = k === "x" || k === "w" ? "w" : "h";
+      const pos = size === "w" ? "x" : "y";
+      // Keep the region inside its parent.
+      if (k === pos) region[k] = Math.min(Math.max(v, 0), 1 - region[size]);
+      else region[k] = Math.min(Math.max(v, 0.001), 1 - region[pos]);
+    }
     fromTableDo(() => l.render());
     l.save();
+  });
+  // Show the clamped value once the user leaves a box field.
+  form.addEventListener("change", (e) => {
+    const region = regionOfEvent(e);
+    if (region && BOX_KEYS.includes(e.target.name)) e.target.value = String(+(region[e.target.name] * 100).toFixed(1));
   });
   form.addEventListener("keydown", (e) => e.stopPropagation());
   shadow.addEventListener("click", (e) => {
