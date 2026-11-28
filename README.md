@@ -1,5 +1,7 @@
 # anno
 
+Live install page and demo: https://tonyfast.github.io/anno/
+
 A bookmarklet that adds a semantic layer over images, comics, and visualizations. It appends an overlay to each image's parent container. You draw nested rectangular and circular regions on it and label each one.
 
 ## Build
@@ -35,3 +37,7 @@ Open `dist/index.html`. The page starts anno on an example SVG without installin
 - `src/bookmarklet.js`: the bookmarklet source
 - `src/install.html`: install page template
 - `build.mjs`: minifies with esbuild and writes `dist/`
+
+## Deploy
+
+Pushing to `main` builds the site and publishes `dist/` to GitHub Pages (`.github/workflows/pages.yml`).
