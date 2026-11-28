@@ -345,6 +345,8 @@
       .handle { cursor:grab; color:#999; padding:0 6px 0 0; user-select:none; border-radius:3px }
       .handle:hover { color:#fff }
       .handle:focus-visible { outline:2px solid #2a9d8f }
+      button.mv { padding:1px 4px; margin-right:2px; font-size:10px; line-height:1.4 }
+      button.mv[disabled] { opacity:.3; cursor:default }
       tbody tr.drop td { box-shadow:inset 0 2px #2a9d8f }
       tbody tr.dragging { opacity:.4 }
     </style>
@@ -419,7 +421,23 @@
           title: "Drag to reorder (or Up/Down; Alt+Up/Down from any field)",
         });
         handle.textContent = "⠿";
-        shape.append(handle, dot, select);
+        const index = list.indexOf(r);
+        const mover = (act, text, label, disabled) => {
+          const b = el("button", {
+            type: "button", class: "mv", "data-row-act": act, title: label,
+            "aria-label": `${label} (region ${rowRegions.length})`,
+          });
+          b.textContent = text;
+          b.disabled = disabled;
+          return b;
+        };
+        shape.append(
+          handle,
+          mover("move-up", "▲", "Move up", index === 0),
+          mover("move-down", "▼", "Move down", index === list.length - 1),
+          dot,
+          select,
+        );
         const text = cell("");
         const input = el("textarea", {
           name: "label", rows: "1", placeholder: "label", "aria-label": `Label of region ${rowRegions.length}`,
@@ -465,6 +483,11 @@
     const region = regionOfEvent(e);
     const act = e.target.closest("[data-row-act]")?.dataset.rowAct;
     if (act === "remove" && region) return removeRegion(region);
+    if ((act === "move-up" || act === "move-down") && region) {
+      const loc = locate(region);
+      moveTo(region, loc.list.indexOf(region) + (act === "move-up" ? -1 : 1));
+      return refocusMover(region, act);
+    }
     if (act === "add-child" && region) return focusNewRow(addRegion(layerOf(region), region));
     if (act === "add-root") {
       const layer = (selected && layerOf(selected)) || layers[0];
@@ -536,6 +559,14 @@
     loc.layer.save();
     loc.layer.render();
     return true;
+  };
+
+  // After a move the pressed button may be disabled (region reached an end); use its twin then.
+  const refocusMover = (region, act) => {
+    const row = tbody.querySelector(`tr[data-row="${rowRegions.indexOf(region)}"]`);
+    const same = row?.querySelector(`[data-row-act="${act}"]`);
+    const twin = row?.querySelector(`[data-row-act="${act === "move-up" ? "move-down" : "move-up"}"]`);
+    (same && !same.disabled ? same : twin)?.focus();
   };
 
   const refocus = (region, control) => {

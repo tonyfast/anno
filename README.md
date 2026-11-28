@@ -16,7 +16,7 @@ Open `dist/index.html`. The page starts anno on an example SVG without installin
 - Type a label and press Enter. Double-click a region to relabel it.
 - Click a region to select it; Delete removes it.
 - A form under the toolbar holds a table of every region. Its shape (select), label (textarea), and X/Y/W/H box (numbers, % of the parent) fields edit the region live; box values are clamped to stay inside the parent. Each row has **+** (add a nested region) and **✕** (remove it and its children); **+ Add region** adds a top-level region. Focusing a row selects the region.
-- Reorder rows among their siblings by dragging the ⠿ handle onto another row, or with the keyboard: Up/Down on the handle, or Alt+Up/Down from any field in the row. Order is stacking order: later regions sit on top and win hit-testing.
+- Reorder rows among their siblings by dragging the ⠿ handle onto another row, or with the ▲/▼ buttons next to it (keyboard-friendly), or Up/Down on the handle, or Alt+Up/Down from any field in the row. Order is stacking order: later regions sit on top and win hit-testing.
 - **Copy JSON** exports nested regions as fractions (0–1) of their parent.
 - Annotations are saved in `localStorage` per page and image.
 
