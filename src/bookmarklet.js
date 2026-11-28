@@ -402,6 +402,15 @@
           background: isCurrent ? `${color}33` : "transparent",
           pointerEvents: "none",
         }));
+        if (isCurrent) {
+          const handle = el("div", { "data-anno-handle": "", "aria-hidden": "true", title: "Drag to move (or drag its edge, or Alt-drag anywhere)" }, {
+            position: "absolute", right: "3px", top: "3px", width: "18px", height: "18px", boxSizing: "border-box",
+            font: "12px/18px system-ui, sans-serif", textAlign: "center", color: "#fff", background: color,
+            borderRadius: "3px", cursor: "move", pointerEvents: "auto", userSelect: "none", touchAction: "none",
+          });
+          handle.textContent = "✥";
+          node.appendChild(handle);
+        }
         markCurrent(node, isCurrent);
         if (region.role === "heading") node.setAttribute("aria-level", String(Math.min(depth + 1, 6)));
         const label = el(
@@ -520,14 +529,54 @@
       document.activeElement?.blur?.();
       const p = layerPoint(e);
       const deepest = hit(p.x, p.y);
+
+      // Moving: grab the handle or the edge of the current region, or Alt-drag any region.
+      let mover = null;
+      if (selected && state.nodes.has(selected) && (e.target.closest?.("[data-anno-handle]") || onEdge(e))) mover = selected;
+      else if (e.altKey && deepest) mover = deepest;
+      if (mover) {
+        if (mover !== selected) select(mover);
+        const loc = locate(mover);
+        const parentRegion = loc && loc.chain[loc.chain.length - 2];
+        const rect = (parentRegion ? state.nodes.get(parentRegion) : layer).getBoundingClientRect();
+        drag = { move: mover, rect, sx: e.clientX, sy: e.clientY, ox: mover.x, oy: mover.y, moved: false };
+        layer.setPointerCapture(e.pointerId);
+        return;
+      }
       const path = pathTo(deepest).slice(0, MAX_LEVEL - 1);
       const found = path[path.length - 1] || null;
       drag = { path, found, start: toLocal(e, path), region: null, sx: e.clientX, sy: e.clientY };
       layer.setPointerCapture(e.pointerId);
     });
 
+    // Within a few pixels of the current region's outline (not its resize corner).
+    const onEdge = (e) => {
+      const node = selected && state.nodes.get(selected);
+      if (!node) return false;
+      const r = node.getBoundingClientRect();
+      const band = 7;
+      const inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+      if (!inside) return false;
+      const nearEdge = e.clientX - r.left < band || r.right - e.clientX < band || e.clientY - r.top < band || r.bottom - e.clientY < band;
+      const inCorner = e.clientX > r.right - 18 && e.clientY > r.bottom - 18;
+      return nearEdge && !inCorner;
+    };
+
     layer.addEventListener("pointermove", (e) => {
-      if (!drag) return;
+      if (!drag) {
+        layer.style.cursor = active && (e.altKey || onEdge(e)) ? "move" : "";
+        return;
+      }
+      if (drag.move) {
+        if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 3) return;
+        drag.moved = true;
+        const region = drag.move;
+        setBox(region, "x", drag.ox + (e.clientX - drag.sx) / drag.rect.width);
+        setBox(region, "y", drag.oy + (e.clientY - drag.sy) / drag.rect.height);
+        fromTableDo(() => render());
+        syncBox(region);
+        return;
+      }
       if (!drag.region) {
         if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < MIN_PX) return;
         drag.region = { shape: tool, role: "group", x: 0, y: 0, w: 0.001, h: 0.001, label: "", children: [] };
@@ -550,6 +599,10 @@
       if (!drag) return;
       const d = drag;
       drag = null;
+      if (d.move) {
+        if (d.moved) state.save();
+        return;
+      }
       select(d.region || d.found);
       if (d.region) editLabel(state, d.region);
       state.save();
@@ -565,7 +618,26 @@
     });
     layer.addEventListener("keydown", (e) => {
       const region = nodeRegion.get(e.target);
-      if (!region || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (!region || e.ctrlKey || e.metaKey) return;
+      if (e.altKey) {
+        // Alt+Up: parent, Alt+Down: first child, Alt+Left/Right: previous/next sibling.
+        const loc = locate(region);
+        const index = loc ? loc.list.indexOf(region) : -1;
+        const target = loc && {
+          ArrowUp: loc.chain[loc.chain.length - 2],
+          ArrowDown: region.children[0],
+          ArrowLeft: loc.list[index - 1],
+          ArrowRight: loc.list[index + 1],
+        }[e.key];
+        if (!["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (target) {
+          select(target);
+          refocus(target);
+        }
+        return;
+      }
       if (e.key === "Enter" || e.key === "F2") {
         e.preventDefault();
         e.stopPropagation();
