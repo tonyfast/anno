@@ -6,6 +6,7 @@
   if (window[KEY]) return window[KEY].toggle();
 
   const MIN_PX = 8;
+  const MAX_LEVEL = 6;
   const MIN_IMG = 80;
   const COLORS = ["#e63946", "#2a9d8f", "#f4a261", "#457b9d", "#8e44ad", "#d4a017"];
   const storeKey = (src) => `anno:${location.href.split("#")[0]}|${src}`;
@@ -136,7 +137,8 @@
             width: pct(region.w),
             height: pct(region.h),
             boxSizing: "border-box",
-            border: `2px solid ${color}`,
+            // An inset shadow, not a border, so children are positioned against the full box.
+            boxShadow: `inset 0 0 0 2px ${color}`,
             borderRadius: region.shape === "circle" ? "50%" : "2px",
             background: region === selected ? `${color}33` : "transparent",
             pointerEvents: "none",
@@ -247,8 +249,9 @@
       e.stopPropagation();
       document.activeElement?.blur?.();
       const p = layerPoint(e);
-      const found = hit(p.x, p.y);
-      const path = pathTo(found);
+      const deepest = hit(p.x, p.y);
+      const path = pathTo(deepest).slice(0, MAX_LEVEL - 1);
+      const found = path[path.length - 1] || null;
       drag = { path, found, start: toLocal(e, path), region: null, sx: e.clientX, sy: e.clientY };
       layer.setPointerCapture(e.pointerId);
     });
@@ -319,6 +322,9 @@
       if (e.key === "Escape") { cancelled = true; label.blur(); }
     });
   };
+
+  // Number of levels in a region's subtree (a leaf is 1).
+  const heightOf = (region) => 1 + Math.max(0, ...region.children.map(heightOf));
 
   const contains = (region, target) =>
     region === target || region.children.some((c) => contains(c, target));
@@ -554,7 +560,6 @@
     rowRegions = [];
     const rows = [];
     layers.forEach((l, i) => {
-      let prevLevel = 0;
       const walk = (list, depth) => list.forEach((r) => {
         rowRegions.push(r);
         const tr = el("tr");
@@ -575,13 +580,12 @@
         if (picked.has(r)) tr.dataset.picked = "true";
         cell(i + 1, "img");
         const levelInput = el("input", {
-          type: "number", name: "level", min: "1", max: String(prevLevel + 1), step: "1",
-          "aria-label": `Level of region ${rowRegions.length}. Changing it re-nests the region under the row above.`,
-          title: `Nesting level (1 to ${prevLevel + 1})`,
+          type: "number", name: "level", min: "1", max: String(MAX_LEVEL - heightOf(r) + 1), step: "1",
+          "aria-label": `Level of region ${rowRegions.length}. Changing it re-nests the region; levels deeper than the row above get empty wrapper regions.`,
+          title: `Nesting level (1 to ${MAX_LEVEL - heightOf(r) + 1})`,
         });
         levelInput.value = String(depth + 1);
         cell("", "level").appendChild(levelInput);
-        prevLevel = depth + 1;
         const shape = cell("", "shp");
         shape.style.paddingLeft = `${5 + depth * 10}px`;
         const dot = el("span", {}, { background: depthColor(depth) });
@@ -649,6 +653,10 @@
         for (const [act, text, title] of [["add-child", "+", "Add a nested region"], ["duplicate", "⧉", "Duplicate region and its children"], ["remove", "✕", "Remove region and its children"]]) {
           const b = el("button", { type: "button", "data-row-act": act, title, "aria-label": `${title} (region ${rowRegions.length})` });
           b.textContent = text;
+          if (act === "add-child" && depth + 1 >= MAX_LEVEL) {
+            b.disabled = true;
+            b.title = `Regions can be nested ${MAX_LEVEL} levels deep`;
+          }
           actions.appendChild(b);
         }
         rows.push(tr);
@@ -849,7 +857,7 @@
     walk(loc.layer.root.children, []);
     const i = flat.findIndex((f) => f.region === region);
     const prev = flat[i - 1];
-    const target = Math.min(Math.max(level, 1), prev ? prev.chain.length + 1 : 1);
+    const target = Math.min(Math.max(level, 1), MAX_LEVEL - heightOf(region) + 1);
     if (target === loc.chain.length) return false;
 
     // Box in image fractions, then in the new parent's frame.
@@ -857,23 +865,31 @@
     for (const a of loc.chain.slice(0, -1).reverse()) {
       box = { x: a.x + box.x * a.w, y: a.y + box.y * a.h, w: box.w * a.w, h: box.h * a.h };
     }
-    const newChain = prev ? prev.chain.slice(0, target - 1) : [];
+    // Follow the row above as far as it goes; fill any remaining depth with empty wrapper regions.
+    const keep = prev ? Math.min(target - 1, prev.chain.length) : 0;
+    const gap = target - 1 - keep;
+    const newChain = prev ? prev.chain.slice(0, keep) : [];
     for (const a of newChain) {
       box = { x: (box.x - a.x) / a.w, y: (box.y - a.y) / a.h, w: box.w / a.w, h: box.h / a.h };
     }
     const w = Math.min(Math.max(box.w, 0.001), 1);
     const h = Math.min(Math.max(box.h, 0.001), 1);
-    Object.assign(region, {
-      w, h,
-      x: Math.min(Math.max(box.x, 0), 1 - w),
-      y: Math.min(Math.max(box.y, 0), 1 - h),
-    });
+    const placed = { w, h, x: Math.min(Math.max(box.x, 0), 1 - w), y: Math.min(Math.max(box.y, 0), 1 - h) };
+
+    let top = region;
+    if (gap > 0) {
+      Object.assign(region, { x: 0, y: 0, w: 1, h: 1 });
+      for (let k = 0; k < gap; k++) {
+        top = { shape: "rect", role: "group", x: 0, y: 0, w: 1, h: 1, label: "", children: [top] };
+      }
+    }
+    Object.assign(top, placed);
 
     loc.list.splice(loc.list.indexOf(region), 1);
     const parent = newChain[newChain.length - 1];
     const siblings = parent ? parent.children : loc.layer.root.children;
-    const anchor = prev && prev.chain[target - 1];
-    siblings.splice(anchor ? siblings.indexOf(anchor) + 1 : 0, 0, region);
+    const anchor = prev && prev.chain[keep];
+    siblings.splice(anchor ? siblings.indexOf(anchor) + 1 : 0, 0, top);
     loc.layer.save();
     loc.layer.render();
     return true;
