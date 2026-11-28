@@ -274,17 +274,30 @@
     });
   };
 
-  const removeSelected = () => {
-    if (!selected) return;
+  const contains = (region, target) =>
+    region === target || region.children.some((c) => contains(c, target));
+
+  const removeRegion = (region) => {
     for (const l of layers) {
       const drop = (list) => {
-        const i = list.indexOf(selected);
+        const i = list.indexOf(region);
         if (i >= 0) { list.splice(i, 1); return true; }
         return list.some((r) => drop(r.children));
       };
       if (drop(l.root.children)) { l.save(); break; }
     }
-    select(null);
+    select(selected && contains(region, selected) ? null : selected);
+  };
+
+  const removeSelected = () => selected && removeRegion(selected);
+
+  // Adds a default-sized region inside `parent`, or at the top level of `layer`.
+  const addRegion = (layer, parent) => {
+    const region = { shape: tool, x: 0.25, y: 0.25, w: 0.5, h: 0.5, label: "", children: [] };
+    (parent ? parent.children : layer.root.children).push(region);
+    layer.save();
+    select(region);
+    return region;
   };
 
   const strip = (r) => ({
@@ -302,7 +315,7 @@
 
   // Toolbar lives in a shadow root so page styles can't affect it.
   const host = el("div", { "data-anno-toolbar": "" }, {
-    position: "fixed", top: "12px", right: "12px", zIndex: 2147483647,
+    position: "fixed", top: "12px", right: "12px", zIndex: 2147483647, maxWidth: "calc(100vw - 24px)",
   });
   const shadow = host.attachShadow({ mode: "open" });
   shadow.innerHTML = `
@@ -316,13 +329,14 @@
       .panel { margin-top:6px; max-height:40vh; overflow:auto; background:#222; color:#ddd;
                border-radius:8px; font:12px system-ui, sans-serif; box-shadow:0 2px 10px #0006 }
       table { border-collapse:collapse; width:100% }
-      th, td { text-align:left; padding:3px 8px; white-space:nowrap }
+      th, td { text-align:left; padding:3px 5px; white-space:nowrap }
       th { position:sticky; top:0; background:#333; color:#aaa; font-weight:600 }
       input, select { font:inherit; color:#eee; background:#111; border:1px solid #555;
                       border-radius:4px; padding:2px 4px; box-sizing:border-box }
       input:focus, select:focus { outline:2px solid #2a9d8f; border-color:transparent }
-      input[name="label"] { width:150px }
-      input[type="number"] { width:58px }
+      input[name="label"] { width:110px }
+      input[type="number"] { width:46px }
+      form > button { margin:4px 8px 6px }
       tbody tr { cursor:pointer }
       tbody tr:hover { background:#333 }
       tbody tr[aria-selected="true"] { background:#2a9d8f55 }
@@ -342,9 +356,10 @@
       <form aria-label="Annotated regions" autocomplete="off">
         <table>
           <thead><tr><th>Img</th><th>Shape</th><th>Text</th>
-            <th title="% of parent">X</th><th title="% of parent">Y</th><th title="% of parent">W</th><th title="% of parent">H</th></tr></thead>
+            <th title="% of parent">X</th><th title="% of parent">Y</th><th title="% of parent">W</th><th title="% of parent">H</th><th></th></tr></thead>
           <tbody></tbody>
         </table>
+        <button type="button" data-row-act="add-root" title="Add a region">+ Add region</button>
       </form>
     </div>`;
   const panel = shadow.querySelector(".panel");
@@ -408,6 +423,12 @@
           num.value = String(+(r[k] * 100).toFixed(1));
           cell("").appendChild(num);
         }
+        const actions = cell("");
+        for (const [act, text, title] of [["add-child", "+", "Add a nested region"], ["remove", "✕", "Remove region and its children"]]) {
+          const b = el("button", { type: "button", "data-row-act": act, title, "aria-label": `${title} (region ${rowRegions.length})` });
+          b.textContent = text;
+          actions.appendChild(b);
+        }
         rows.push(tr);
         walk(r.children, depth + 1);
       });
@@ -415,7 +436,7 @@
     });
     if (!rows.length) {
       const tr = el("tr", {}, { cursor: "default" });
-      const td = el("td", { colspan: "7" });
+      const td = el("td", { colspan: "8" });
       td.className = "empty";
       td.textContent = "No regions yet. Drag on an image to draw one.";
       tr.appendChild(td);
@@ -431,8 +452,19 @@
   form.addEventListener("submit", (e) => e.preventDefault());
   form.addEventListener("click", (e) => {
     const region = regionOfEvent(e);
+    const act = e.target.closest("[data-row-act]")?.dataset.rowAct;
+    if (act === "remove" && region) return removeRegion(region);
+    if (act === "add-child" && region) return focusNewRow(addRegion(layerOf(region), region));
+    if (act === "add-root") {
+      const layer = (selected && layerOf(selected)) || layers[0];
+      return layer && focusNewRow(addRegion(layer, null));
+    }
     if (region) fromTableDo(() => select(region));
   });
+  const focusNewRow = (region) => {
+    const i = rowRegions.indexOf(region);
+    tbody.querySelector(`tr[data-row="${i}"] input[name="label"]`)?.focus();
+  };
   form.addEventListener("focusin", (e) => {
     const region = regionOfEvent(e);
     if (region && region !== selected) fromTableDo(() => select(region));
