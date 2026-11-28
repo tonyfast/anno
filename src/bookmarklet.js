@@ -369,7 +369,8 @@
       input:focus, select:focus, textarea:focus { outline:2px solid #2a9d8f; border-color:transparent }
       textarea[name="label"] { width:110px; min-height:24px; resize:vertical; display:block }
       input[type="number"] { width:54px }
-      .foot { display:flex; flex-wrap:wrap; gap:6px 12px; align-items:center; margin:4px 8px 6px }
+      .foot { display:flex; flex-wrap:wrap; gap:6px 12px; align-items:center; padding:6px 8px;
+              position:sticky; bottom:0; background:#222; border-top:1px solid #333 }
       .views { display:flex; flex-wrap:wrap; gap:4px; align-items:center }
       .views > span { color:#aaa; padding:0 2px }
       .foot button { white-space:nowrap }
