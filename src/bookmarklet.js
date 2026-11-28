@@ -342,7 +342,8 @@
     <style>
       .wrap { position:relative; display:flex; flex-direction:column; box-sizing:border-box }
       .wrap.sized .panel { max-height:none }
-      .bar { flex:none }
+      .bar { flex:none; flex-wrap:wrap }
+      .bar button, .bar .grip { white-space:nowrap }
       .resize { position:absolute; right:3px; bottom:3px; width:16px; height:16px; cursor:nwse-resize;
                 color:#aaa; font:12px/16px system-ui, sans-serif; text-align:center; user-select:none;
                 touch-action:none; background:#222d; border-radius:3px }
@@ -368,7 +369,30 @@
       input:focus, select:focus, textarea:focus { outline:2px solid #2a9d8f; border-color:transparent }
       textarea[name="label"] { width:110px; min-height:24px; resize:vertical; display:block }
       input[type="number"] { width:54px }
-      form > button { margin:4px 8px 6px }
+      .foot { display:flex; flex-wrap:wrap; gap:6px 12px; align-items:center; margin:4px 8px 6px }
+      .foot label { color:#aaa; display:flex; gap:6px; align-items:center }
+
+      /* Narrow and compact views reflow each table row into a small card. */
+      [data-view="narrow"] thead, [data-view="compact"] thead { display:none }
+      [data-view="narrow"] table, [data-view="narrow"] tbody,
+      [data-view="compact"] table, [data-view="compact"] tbody { display:block }
+      [data-view="narrow"] tr, [data-view="compact"] tr {
+        display:flex; flex-wrap:wrap; align-items:center; gap:4px 6px; padding:6px 8px; border-bottom:1px solid #333 }
+      [data-view="narrow"] td, [data-view="compact"] td { padding:0 }
+      [data-view="narrow"] td.img, [data-view="compact"] td.img { order:0; color:#aaa }
+      [data-view="narrow"] td.level, [data-view="compact"] td.level { order:1; text-align:left }
+      td.level::before { content:"L" }
+      [data-view="wide"] td.level::before { content:none }
+      [data-view="narrow"] td.shp, [data-view="compact"] td.shp { order:2; display:flex; align-items:center; flex:1 1 auto; padding-left:0 !important }
+      [data-view="narrow"] td.act, [data-view="compact"] td.act { order:3; margin-left:auto }
+      [data-view="narrow"] td.lab, [data-view="compact"] td.lab { order:4; flex:1 0 100% }
+      [data-view="narrow"] textarea[name="label"], [data-view="compact"] textarea[name="label"] { width:100%; box-sizing:border-box }
+      [data-view="narrow"] td.box { order:5; flex:1 1 20%; min-width:0 }
+      [data-view="narrow"] td.box::before { content:attr(data-label); display:block; font-size:10px; color:#999 }
+      [data-view="narrow"] td.box input { width:100% }
+      [data-view="compact"] td.box { display:none }
+      [data-view="narrow"] td.empty, [data-view="compact"] td.empty { flex:1 0 100% }
+      .wrap[data-view="narrow"]:not(.sized), .wrap[data-view="compact"]:not(.sized) { width:min(360px, calc(100vw - 24px)) }
       tbody tr { cursor:pointer }
       tbody tr:hover { background:#333 }
       tbody tr[aria-selected="true"] { background:#2a9d8f55 }
@@ -401,7 +425,17 @@
             <th title="% of parent">X</th><th title="% of parent">Y</th><th title="% of parent">W</th><th title="% of parent">H</th><th></th></tr></thead>
           <tbody></tbody>
         </table>
-        <button type="button" data-row-act="add-root" title="Add a region">+ Add region</button>
+        <div class="foot">
+          <button type="button" data-row-act="add-root" title="Add a region">+ Add region</button>
+          <label>View
+            <select name="view" aria-label="Table view">
+              <option value="auto">Auto</option>
+              <option value="wide">Wide (table)</option>
+              <option value="narrow">Narrow (cards)</option>
+              <option value="compact">Compact (labels only)</option>
+            </select>
+          </label>
+        </div>
       </form>
     </div>
     <span class="resize" role="button" tabindex="0" aria-label="Resize anno toolbar. Drag, or use arrow keys (Shift for larger steps). Double-click or press Enter to reset." title="Drag to resize (double-click to reset)">◢</span>
@@ -442,7 +476,7 @@
         };
         cell(i + 1, "img");
         cell(depth + 1, "level");
-        const shape = cell("");
+        const shape = cell("", "shp");
         shape.style.paddingLeft = `${5 + depth * 10}px`;
         const dot = el("span", {}, { background: depthColor(depth) });
         dot.className = "dot";
@@ -476,7 +510,7 @@
           dot,
           select,
         );
-        const text = cell("");
+        const text = cell("", "lab");
         const input = el("textarea", {
           name: "label", rows: "1", placeholder: "label", "aria-label": `Label of region ${rowRegions.length}`,
         });
@@ -488,9 +522,11 @@
             "aria-label": `${k.toUpperCase()} of region ${rowRegions.length}, percent of parent`,
           });
           num.value = String(+(r[k] * 100).toFixed(1));
-          cell("").appendChild(num);
+          const box = cell("", `box ${k}`);
+          box.dataset.label = k.toUpperCase();
+          box.appendChild(num);
         }
-        const actions = cell("");
+        const actions = cell("", "act");
         for (const [act, text, title] of [["add-child", "+", "Add a nested region"], ["remove", "✕", "Remove region and its children"]]) {
           const b = el("button", { type: "button", "data-row-act": act, title, "aria-label": `${title} (region ${rowRegions.length})` });
           b.textContent = text;
@@ -703,6 +739,27 @@
   const wrap = shadow.querySelector(".wrap");
   const resizeHandle = shadow.querySelector(".resize");
   let size = null;
+  // Table views: wide table, narrow cards, compact cards. Auto picks by available width.
+  const VIEW_KEY = "anno:toolbar-view";
+  const WIDE_MIN = 620;
+  let view = "auto";
+  try {
+    const saved = localStorage.getItem(VIEW_KEY);
+    if (["auto", "wide", "narrow", "compact"].includes(saved)) view = saved;
+  } catch {}
+  const viewSelect = shadow.querySelector('select[name="view"]');
+  viewSelect.value = view;
+  const updateView = () => {
+    const width = size ? size.w : innerWidth - 24;
+    const resolved = view === "auto" ? (width >= WIDE_MIN ? "wide" : "narrow") : view;
+    wrap.dataset.view = resolved;
+    panel.dataset.view = resolved;
+  };
+  viewSelect.addEventListener("change", () => {
+    view = viewSelect.value;
+    try { localStorage.setItem(VIEW_KEY, view); } catch {}
+    updateView();
+  });
   const applySize = (w, h) => {
     const r = host.getBoundingClientRect();
     const maxW = innerWidth - 24;
@@ -710,11 +767,13 @@
     size = { w: Math.round(Math.min(Math.max(w, 300), maxW)), h: Math.round(Math.min(Math.max(h, 110), maxH)) };
     css(wrap, { width: `${size.w}px`, height: active ? `${size.h}px` : "" });
     wrap.classList.add("sized");
+    updateView();
   };
   const resetSize = () => {
     size = null;
     css(wrap, { width: "", height: "" });
     wrap.classList.remove("sized");
+    updateView();
     try { localStorage.removeItem(SIZE_KEY); } catch {}
   };
   const saveSize = () => {
@@ -725,10 +784,13 @@
     if (saved && Number.isFinite(saved.w) && Number.isFinite(saved.h)) applySize(saved.w, saved.h);
   } catch {}
 
+  updateView();
+
   const onResize = () => {
     const r = host.getBoundingClientRect();
     if (moved()) placeHost(r.left, r.top);
     if (size) applySize(size.w, size.h);
+    else updateView();
   };
   addEventListener("resize", onResize);
 
