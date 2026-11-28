@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>anno bookmarklet</title>
+  <style>
+    body { font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 3rem auto; padding: 0 1rem; }
+    a.bm { display: inline-block; padding: .5rem 1rem; background: #2a9d8f; color: #fff;
+           border-radius: 6px; text-decoration: none; font-weight: 600; }
+    img { max-width: 100%; }
+  </style>
+</head>
+<body>
+  <h1>anno</h1>
+  <p>A semantic layer over images, comics, and visualizations. Draw nested rectangles and circles and label them.</p>
+  <p><a class="bm" href="{{HREF}}">anno</a> <small>({{SIZE}} KB)</small></p>
+  <p>Drag the button above to your bookmarks bar, then click it on any page with images.</p>
+  <ul>
+    <li>Drag on an image to draw a region; drawing inside a region nests it.</li>
+    <li>Type a label and press Enter. Double-click a region to relabel it.</li>
+    <li>Click a region to select it; Delete removes it.</li>
+    <li><b>Copy JSON</b> exports the nested annotations. Work is also kept in localStorage per page.</li>
+  </ul>
+  <h2>Try it here</h2>
+  <svg width="320" height="200" viewBox="0 0 320 200" role="img" aria-label="demo">
+    <rect width="320" height="200" fill="#eef"/><circle cx="160" cy="100" r="60" fill="#fc8"/>
+    <rect x="20" y="20" width="60" height="40" fill="#9cf"/>
+  </svg>
+</body>
+</html>

@@ -1,0 +1,13 @@
+[workspace]
+authors = ["tonyfast <tony.fast@gmail.com>"]
+channels = ["conda-forge"]
+name = "anno"
+platforms = ["osx-arm64"]
+version = "0.1.0"
+
+[tasks]
+install = "npm install"
+build = { cmd = "npm run build", depends-on = ["install"] }
+
+[dependencies]
+nodejs = ">=26.13.1,<26.14"

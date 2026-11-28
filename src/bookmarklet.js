@@ -1,0 +1,374 @@
+// anno: a semantic annotation layer over images, comics, and visualizations.
+// Each image gets an overlay layer appended to its parent container. Nested
+// rectangular and elliptical regions are drawn on the layer and labelled.
+(() => {
+  const KEY = "__anno__";
+  if (window[KEY]) return window[KEY].toggle();
+
+  const MIN_PX = 8;
+  const MIN_IMG = 80;
+  const COLORS = ["#e63946", "#2a9d8f", "#f4a261", "#457b9d", "#8e44ad", "#d4a017"];
+  const storeKey = (src) => `anno:${location.href.split("#")[0]}|${src}`;
+
+  let tool = "rect";
+  let active = true;
+  let selected = null;
+  const layers = [];
+
+  const css = (node, styles) => Object.assign(node.style, styles);
+  const el = (tag, attrs = {}, styles = {}) => {
+    const node = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+    css(node, styles);
+    return node;
+  };
+
+  // Region model: { shape, x, y, w, h, label, children } with fractions (0..1)
+  // of the parent region (or of the image for top-level regions).
+  const insideRegion = (r, px, py) => {
+    if (r.shape === "circle") {
+      const dx = (px - (r.x + r.w / 2)) / (r.w / 2);
+      const dy = (py - (r.y + r.h / 2)) / (r.h / 2);
+      return dx * dx + dy * dy <= 1;
+    }
+    return px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h;
+  };
+
+  const pct = (n) => `${(n * 100).toFixed(3)}%`;
+  const depthColor = (depth) => COLORS[depth % COLORS.length];
+
+  // Nearest non-inline ancestor so the absolutely positioned layer has a real box.
+  const containerFor = (img) => {
+    let p = img.parentElement;
+    while (p && p !== document.body && getComputedStyle(p).display === "inline") {
+      p = p.parentElement;
+    }
+    return p || document.body;
+  };
+
+  const createLayer = (img) => {
+    const parent = containerFor(img);
+    const restorePosition = getComputedStyle(parent).position === "static" ? parent : null;
+    if (restorePosition) restorePosition.style.position = "relative";
+
+    const src = img.currentSrc || img.src || img.id || "element";
+    const root = { children: [] };
+    const layer = el(
+      "div",
+      {
+        "data-anno-layer": "",
+        role: "group",
+        "aria-label": `Annotations for ${img.alt || img.getAttribute("aria-label") || src}`,
+      },
+      { position: "absolute", zIndex: 2147483000, pointerEvents: "auto", touchAction: "none" },
+    );
+    parent.appendChild(layer);
+
+    const state = { img, parent, layer, root, src, restorePosition, nodes: new Map() };
+
+    const place = () => {
+      const ir = img.getBoundingClientRect();
+      const pr = parent.getBoundingClientRect();
+      css(layer, {
+        left: `${ir.left - pr.left - parent.clientLeft + parent.scrollLeft}px`,
+        top: `${ir.top - pr.top - parent.clientTop + parent.scrollTop}px`,
+        width: `${ir.width}px`,
+        height: `${ir.height}px`,
+      });
+    };
+    place();
+    state.observer = new ResizeObserver(place);
+    state.observer.observe(img);
+    state.observer.observe(parent);
+
+    const render = () => {
+      layer.replaceChildren();
+      state.nodes.clear();
+      const walk = (region, host, depth) => {
+        const color = depthColor(depth);
+        const node = el(
+          "div",
+          {
+            "data-anno-region": region.shape,
+            role: "group",
+            "aria-label": region.label || `${region.shape} region`,
+          },
+          {
+            position: "absolute",
+            left: pct(region.x),
+            top: pct(region.y),
+            width: pct(region.w),
+            height: pct(region.h),
+            boxSizing: "border-box",
+            border: `2px solid ${color}`,
+            borderRadius: region.shape === "circle" ? "50%" : "2px",
+            background: region === selected ? `${color}33` : "transparent",
+            pointerEvents: "none",
+          },
+        );
+        const label = el(
+          "span",
+          { "data-anno-label": "" },
+          {
+            position: "absolute",
+            left: "50%",
+            top: "0",
+            transform: "translate(-50%, -100%)",
+            maxWidth: "240px",
+            padding: "1px 6px",
+            font: "12px/1.4 system-ui, sans-serif",
+            color: "#fff",
+            background: color,
+            borderRadius: "3px",
+            whiteSpace: "pre-wrap",
+            pointerEvents: "none",
+            display: region.label ? "block" : "none",
+          },
+        );
+        label.textContent = region.label || "";
+        node.appendChild(label);
+        host.appendChild(node);
+        state.nodes.set(region, node);
+        region.children.forEach((c) => walk(c, node, depth + 1));
+      };
+      root.children.forEach((r) => walk(r, layer, 0));
+    };
+    state.render = render;
+
+    state.save = () => {
+      try {
+        localStorage.setItem(storeKey(src), JSON.stringify(root.children));
+      } catch {}
+    };
+
+    try {
+      const saved = JSON.parse(localStorage.getItem(storeKey(src)) || "[]");
+      if (Array.isArray(saved)) root.children = saved;
+    } catch {}
+    render();
+
+    // Deepest region containing a point (in layer fractions).
+    const hit = (px, py) => {
+      let list = root.children;
+      let found = null;
+      for (;;) {
+        const next = [...list].reverse().find((r) => insideRegion(r, px, py));
+        if (!next) return found;
+        found = next;
+        px = (px - next.x) / next.w;
+        py = (py - next.y) / next.h;
+        list = next.children;
+      }
+    };
+
+    const pathTo = (target) => {
+      const path = [];
+      const find = (list) => {
+        for (const r of list) {
+          path.push(r);
+          if (r === target || find(r.children)) return true;
+          path.pop();
+        }
+        return false;
+      };
+      if (target) find(root.children);
+      return path;
+    };
+
+    // Pointer position as fractions of the innermost region along `path`.
+    const toLocal = (e, path) => {
+      const rect = layer.getBoundingClientRect();
+      let x = (e.clientX - rect.left) / rect.width;
+      let y = (e.clientY - rect.top) / rect.height;
+      for (const r of path) {
+        x = (x - r.x) / r.w;
+        y = (y - r.y) / r.h;
+      }
+      return { x, y };
+    };
+
+    const layerPoint = (e) => {
+      const rect = layer.getBoundingClientRect();
+      return { x: (e.clientX - rect.left) / rect.width, y: (e.clientY - rect.top) / rect.height };
+    };
+
+    let drag = null;
+    layer.addEventListener("pointerdown", (e) => {
+      if (!active || e.button !== 0 || e.target.closest("[contenteditable]")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      document.activeElement?.blur?.();
+      const p = layerPoint(e);
+      const found = hit(p.x, p.y);
+      const path = pathTo(found);
+      drag = { path, found, start: toLocal(e, path), region: null, sx: e.clientX, sy: e.clientY };
+      layer.setPointerCapture(e.pointerId);
+    });
+
+    layer.addEventListener("pointermove", (e) => {
+      if (!drag) return;
+      if (!drag.region) {
+        if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < MIN_PX) return;
+        drag.region = { shape: tool, x: 0, y: 0, w: 0.001, h: 0.001, label: "", children: [] };
+        (drag.found ? drag.found.children : root.children).push(drag.region);
+      }
+      const cur = toLocal(e, drag.path);
+      const clamp = (n) => Math.min(1, Math.max(0, n));
+      const x0 = clamp(drag.start.x), y0 = clamp(drag.start.y);
+      const x1 = clamp(cur.x), y1 = clamp(cur.y);
+      Object.assign(drag.region, {
+        x: Math.min(x0, x1),
+        y: Math.min(y0, y1),
+        w: Math.max(Math.abs(x1 - x0), 0.001),
+        h: Math.max(Math.abs(y1 - y0), 0.001),
+      });
+      render();
+    });
+
+    layer.addEventListener("pointerup", () => {
+      if (!drag) return;
+      const d = drag;
+      drag = null;
+      select(d.region || d.found);
+      if (d.region) editLabel(state, d.region);
+      state.save();
+    });
+
+    layer.addEventListener("dblclick", (e) => {
+      if (!active) return;
+      const p = layerPoint(e);
+      const found = hit(p.x, p.y);
+      if (found) editLabel(state, found);
+    });
+
+    return state;
+  };
+
+  const select = (region) => {
+    selected = region;
+    layers.forEach((l) => l.render());
+  };
+
+  const editLabel = (state, region) => {
+    const label = state.nodes.get(region)?.querySelector(":scope > [data-anno-label]");
+    if (!label) return;
+    css(label, { display: "block", pointerEvents: "auto", minWidth: "40px", outline: "2px solid #fff" });
+    label.contentEditable = "plaintext-only";
+    label.focus();
+    const range = document.createRange();
+    range.selectNodeContents(label);
+    getSelection().removeAllRanges();
+    getSelection().addRange(range);
+    let cancelled = false;
+    label.addEventListener("blur", () => {
+      if (!cancelled) region.label = label.textContent.trim();
+      state.render();
+      state.save();
+    }, { once: true });
+    label.addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); label.blur(); }
+      if (e.key === "Escape") { cancelled = true; label.blur(); }
+    });
+  };
+
+  const removeSelected = () => {
+    if (!selected) return;
+    for (const l of layers) {
+      const drop = (list) => {
+        const i = list.indexOf(selected);
+        if (i >= 0) { list.splice(i, 1); return true; }
+        return list.some((r) => drop(r.children));
+      };
+      if (drop(l.root.children)) { l.save(); break; }
+    }
+    select(null);
+  };
+
+  const strip = (r) => ({
+    shape: r.shape,
+    x: +r.x.toFixed(4), y: +r.y.toFixed(4), w: +r.w.toFixed(4), h: +r.h.toFixed(4),
+    label: r.label,
+    children: r.children.map(strip),
+  });
+
+  const exportAll = () => ({
+    page: location.href,
+    title: document.title,
+    images: layers.map((l) => ({ src: l.src, regions: l.root.children.map(strip) })),
+  });
+
+  // Toolbar lives in a shadow root so page styles can't affect it.
+  const host = el("div", { "data-anno-toolbar": "" }, {
+    position: "fixed", top: "12px", right: "12px", zIndex: 2147483647,
+  });
+  const shadow = host.attachShadow({ mode: "open" });
+  shadow.innerHTML = `
+    <style>
+      .bar { display:flex; gap:4px; padding:6px; background:#222; border-radius:8px;
+             font:12px system-ui, sans-serif; box-shadow:0 2px 10px #0006; align-items:center }
+      button { all:unset; cursor:pointer; padding:4px 8px; border-radius:5px; color:#eee; background:#444 }
+      button:hover { background:#555 }
+      button[aria-pressed="true"] { background:#2a9d8f; color:#fff }
+      span { color:#aaa; padding:0 4px }
+    </style>
+    <div class="bar" role="toolbar" aria-label="anno">
+      <span>anno</span>
+      <button data-tool="rect" aria-pressed="true" title="Draw rectangles">▭ Rect</button>
+      <button data-tool="circle" aria-pressed="false" title="Draw circles / ellipses">◯ Circle</button>
+      <button data-act="delete" title="Delete selected region (Del)">🗑</button>
+      <button data-act="copy" title="Copy annotations as JSON">Copy JSON</button>
+      <button data-act="hide" title="Show/hide layers">👁</button>
+      <button data-act="close" title="Remove anno">✕</button>
+    </div>`;
+  shadow.addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    if (b.dataset.tool) {
+      tool = b.dataset.tool;
+      shadow.querySelectorAll("[data-tool]").forEach((t) => t.setAttribute("aria-pressed", String(t === b)));
+    } else if (b.dataset.act === "delete") removeSelected();
+    else if (b.dataset.act === "copy") {
+      const json = JSON.stringify(exportAll(), null, 2);
+      Promise.resolve()
+        .then(() => navigator.clipboard.writeText(json))
+        .then(() => (b.textContent = "Copied!"), () => { console.log(json); b.textContent = "See console"; })
+        .then(() => setTimeout(() => (b.textContent = "Copy JSON"), 1200));
+    } else if (b.dataset.act === "hide") toggle();
+    else if (b.dataset.act === "close") destroy();
+  });
+  document.documentElement.appendChild(host);
+
+  const onKey = (e) => {
+    if (!active || e.target.isContentEditable) return;
+    if (e.key === "Delete" || e.key === "Backspace") {
+      if (selected) { e.preventDefault(); removeSelected(); }
+    } else if (e.key === "Escape") select(null);
+  };
+  document.addEventListener("keydown", onKey, true);
+
+  const toggle = () => {
+    active = !active;
+    layers.forEach((l) => css(l.layer, { display: active ? "" : "none" }));
+  };
+
+  const destroy = () => {
+    layers.forEach((l) => {
+      l.observer.disconnect();
+      l.layer.remove();
+      if (l.restorePosition) l.restorePosition.style.position = "";
+    });
+    document.removeEventListener("keydown", onKey, true);
+    host.remove();
+    delete window[KEY];
+  };
+
+  const targets = [...document.querySelectorAll("img, svg, canvas, video")].filter((n) => {
+    const r = n.getBoundingClientRect();
+    return r.width >= MIN_IMG && r.height >= MIN_IMG && !n.closest("[data-anno-layer], [data-anno-toolbar]");
+  });
+  targets.forEach((img) => layers.push(createLayer(img)));
+  if (!targets.length) alert("anno: no images found on this page.");
+
+  window[KEY] = { toggle, destroy, export: exportAll };
+})();

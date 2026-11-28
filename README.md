@@ -1,0 +1,25 @@
+# anno
+
+A bookmarklet that adds a semantic layer over images, comics, and visualizations. It appends an overlay to each image's parent container. You draw nested rectangular and circular regions on it and label each one.
+
+## Build
+
+```sh
+pixi run build      # writes dist/index.html (install page), dist/bookmarklet.js, dist/bookmarklet.txt
+```
+
+Open `dist/index.html` and drag the **anno** link to your bookmarks bar.
+
+## Use
+
+- Drag on an image to draw a region. Drawing inside a region nests the new one.
+- Type a label and press Enter. Double-click a region to relabel it.
+- Click a region to select it; Delete removes it.
+- **Copy JSON** exports nested regions as fractions (0–1) of their parent.
+- Annotations are saved in `localStorage` per page and image.
+
+## Layout
+
+- `src/bookmarklet.js`: the bookmarklet source
+- `src/install.html`: install page template
+- `build.mjs`: minifies with esbuild and writes `dist/`

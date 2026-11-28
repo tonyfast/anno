@@ -1,0 +1,13 @@
+{
+  "name": "anno",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Bookmarklet that adds a nested, labelled semantic layer over images",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0"
+  }
+}
