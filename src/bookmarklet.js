@@ -48,6 +48,9 @@
     ["Other", ["status", "tooltip"]],
   ];
   const ROLES = ROLE_GROUPS.flatMap(([, roles]) => roles);
+  const roleOptions = () =>
+    ROLE_GROUPS.map(([name, roles]) =>
+      `<optgroup label="${name}">${roles.map((r) => `<option value="${r}">${r}</option>`).join("")}</optgroup>`).join("");
 
   const normalize = (r) => {
     const num = (v, d) => (Number.isFinite(+v) ? Math.min(1, Math.max(0, +v)) : d);
@@ -387,8 +390,22 @@
       textarea[name="label"] { width:110px; min-height:24px; resize:vertical; display:block }
       input[type="number"] { width:54px }
       input[name="level"] { width:44px }
-      .foot { display:flex; flex-wrap:wrap; gap:6px 12px; align-items:center; padding:6px 8px;
-              position:sticky; bottom:0; background:#222; border-top:1px solid #333 }
+      .bulk { display:flex; flex-wrap:wrap; gap:6px 8px; align-items:flex-end; padding-bottom:6px; margin-bottom:6px;
+              border-bottom:1px solid #333 }
+      .bulk[hidden] { display:none }
+      .bulk label { display:flex; flex-direction:column; gap:2px; font-size:10px; color:#999 }
+      .bulk input[type="number"] { width:54px }
+      .bulk input[type="text"] { width:90px }
+      .bulk .count { color:#fff; align-self:center }
+      .bulk-actions { display:flex; flex-wrap:wrap; gap:4px; margin-left:auto }
+      .foot-row { display:flex; flex-wrap:wrap; gap:6px 12px; align-items:center }
+      .all { color:#aaa; display:flex; gap:4px; align-items:center; cursor:pointer }
+      input[type="checkbox"] { width:14px; height:14px; padding:0; margin:0; accent-color:#2a9d8f }
+      tbody tr[data-picked="true"] { background:#457b9d44 }
+      td.pick { width:1px }
+      [data-view="narrow"] td.pick, [data-view="compact"] td.pick { order:0 }
+      .foot { padding:6px 8px;
+              position:sticky; bottom:0; left:0; background:#222; border-top:1px solid #333 }
       .views { display:flex; flex-wrap:wrap; gap:4px; align-items:center }
       .views > span { color:#aaa; padding:0 2px }
       .foot button { white-space:nowrap }
@@ -443,18 +460,40 @@
     <div class="panel">
       <form aria-label="Annotated regions" autocomplete="off">
         <table>
-          <thead><tr><th class="img">Img</th><th title="Nesting depth: 1 = top level">Level</th><th>Shape</th><th title="ARIA role of the region">Role</th><th>Label</th>
+          <thead><tr><th class="pick"></th><th class="img">Img</th><th title="Nesting depth: 1 = top level">Level</th><th>Shape</th><th title="ARIA role of the region">Role</th><th>Label</th>
             <th title="% of parent">X</th><th title="% of parent">Y</th><th title="% of parent">W</th><th title="% of parent">H</th><th></th></tr></thead>
           <tbody></tbody>
         </table>
         <div class="foot">
+          <div class="bulk" hidden role="group" aria-label="Edit selected regions">
+            <strong class="count" aria-live="polite">0 selected</strong>
+            <label>Shape
+              <select name="bulk-shape"><option value="">keep</option><option value="rect">rect</option><option value="circle">circle</option></select>
+            </label>
+            <label>Role <select name="bulk-role"><option value="">keep</option>${roleOptions()}</select></label>
+            <label>Level <input type="number" name="bulk-level" min="1" step="1" placeholder="keep"></label>
+            <label>Label <input type="text" name="bulk-label" placeholder="keep"></label>
+            <label>X <input type="number" name="bulk-x" min="0" max="100" step="0.1" placeholder="keep"></label>
+            <label>Y <input type="number" name="bulk-y" min="0" max="100" step="0.1" placeholder="keep"></label>
+            <label>W <input type="number" name="bulk-w" min="0.1" max="100" step="0.1" placeholder="keep"></label>
+            <label>H <input type="number" name="bulk-h" min="0.1" max="100" step="0.1" placeholder="keep"></label>
+            <span class="bulk-actions">
+              <button type="button" data-bulk="apply" title="Apply the filled-in fields to every selected region">Apply</button>
+              <button type="button" data-bulk="duplicate" title="Duplicate the selected regions">⧉ Duplicate</button>
+              <button type="button" data-bulk="remove" title="Delete the selected regions">✕ Delete</button>
+              <button type="button" data-bulk="clear" title="Clear the selection">Clear</button>
+            </span>
+          </div>
+          <div class="foot-row">
           <button type="button" data-row-act="add-root" title="Add a region">+ Add region</button>
+          <label class="all"><input type="checkbox" name="pick-all"> Select all</label>
           <div class="views" role="group" aria-label="Table view">
             <span>View</span>
             <button type="button" data-view="auto" aria-pressed="true" title="Switch between wide and narrow by toolbar width">Auto</button>
             <button type="button" data-view="wide" aria-pressed="false" title="Wide: full table">▤ Wide</button>
             <button type="button" data-view="narrow" aria-pressed="false" title="Narrow: a card per region">▥ Narrow</button>
             <button type="button" data-view="compact" aria-pressed="false" title="Compact: shape and label only">▦ Compact</button>
+          </div>
           </div>
         </div>
       </form>
@@ -472,6 +511,30 @@
     try { fn(); } finally { fromTable = false; }
   };
   const BOX_KEYS = ["x", "y", "w", "h"];
+  // Rows ticked for bulk editing (distinct from the single highlighted `selected` region).
+  const picked = new Set();
+  let lastPick = -1;
+  const bulk = shadow.querySelector(".bulk");
+  const pickAll = shadow.querySelector('input[name="pick-all"]');
+  const updateBulk = () => {
+    bulk.hidden = picked.size === 0;
+    bulk.querySelector(".count").textContent = `${picked.size} selected`;
+    pickAll.checked = rowRegions.length > 0 && picked.size === rowRegions.length;
+    pickAll.indeterminate = picked.size > 0 && picked.size < rowRegions.length;
+    tbody.querySelectorAll("tr[data-row]").forEach((tr) => {
+      const on = picked.has(rowRegions[+tr.dataset.row]);
+      if (on) tr.dataset.picked = "true"; else delete tr.dataset.picked;
+      const box = tr.querySelector('input[name="pick"]');
+      if (box) box.checked = on;
+    });
+  };
+  // Set one box field (a fraction of the parent) and keep the region inside its parent.
+  const setBox = (region, k, v) => {
+    const size = k === "x" || k === "w" ? "w" : "h";
+    const pos = size === "w" ? "x" : "y";
+    if (k === pos) region[k] = Math.min(Math.max(v, 0), 1 - region[size]);
+    else region[k] = Math.min(Math.max(v, 0.001), 1 - region[pos]);
+  };
   const layerOf = (region) => layers.find((l) => l.nodes.has(region));
 
   onChange = () => {
@@ -496,6 +559,12 @@
           tr.appendChild(td);
           return td;
         };
+        const pickCell = cell("", "pick");
+        pickCell.appendChild(el("input", {
+          type: "checkbox", name: "pick", "aria-label": `Select region ${rowRegions.length}`,
+        }));
+        pickCell.firstChild.checked = picked.has(r);
+        if (picked.has(r)) tr.dataset.picked = "true";
         cell(i + 1, "img");
         const levelInput = el("input", {
           type: "number", name: "level", min: "1", max: String(prevLevel + 1), step: "1",
@@ -569,7 +638,7 @@
           box.appendChild(num);
         }
         const actions = cell("", "act");
-        for (const [act, text, title] of [["add-child", "+", "Add a nested region"], ["remove", "✕", "Remove region and its children"]]) {
+        for (const [act, text, title] of [["add-child", "+", "Add a nested region"], ["duplicate", "⧉", "Duplicate region and its children"], ["remove", "✕", "Remove region and its children"]]) {
           const b = el("button", { type: "button", "data-row-act": act, title, "aria-label": `${title} (region ${rowRegions.length})` });
           b.textContent = text;
           actions.appendChild(b);
@@ -581,7 +650,7 @@
     });
     if (!rows.length) {
       const tr = el("tr", {}, { cursor: "default" });
-      const td = el("td", { colspan: "10" });
+      const td = el("td", { colspan: "11" });
       td.className = "empty";
       td.textContent = "No regions yet. Drag on an image to draw one.";
       tr.appendChild(td);
@@ -589,6 +658,8 @@
     }
     tbody.replaceChildren(...rows);
     panel.classList.toggle("single", layers.length < 2);
+    for (const r of [...picked]) if (!rowRegions.includes(r)) picked.delete(r);
+    updateBulk();
   };
 
   const regionOfEvent = (e) => {
@@ -598,7 +669,29 @@
   form.addEventListener("submit", (e) => e.preventDefault());
   form.addEventListener("click", (e) => {
     const region = regionOfEvent(e);
+    const bulkAct = e.target.closest("[data-bulk]")?.dataset.bulk;
+    if (bulkAct) return runBulk(bulkAct);
+    if (e.target.name === "pick-all") {
+      picked.clear();
+      if (e.target.checked) rowRegions.forEach((r) => picked.add(r));
+      return updateBulk();
+    }
+    if (e.target.name === "pick" && region) {
+      // Shift-click ticks the whole range since the last tick.
+      const i = rowRegions.indexOf(region);
+      const range = e.shiftKey && lastPick >= 0 ? [Math.min(i, lastPick), Math.max(i, lastPick)] : [i, i];
+      for (let n = range[0]; n <= range[1]; n++) {
+        if (e.target.checked) picked.add(rowRegions[n]); else picked.delete(rowRegions[n]);
+      }
+      lastPick = i;
+      return updateBulk();
+    }
     const act = e.target.closest("[data-row-act]")?.dataset.rowAct;
+    if (act === "duplicate" && region) {
+      const copy = duplicateRegion(region);
+      select(copy);
+      return focusNewRow(copy);
+    }
     if (act === "remove" && region) return removeRegion(region);
     if ((act === "move-up" || act === "move-down") && region) {
       const loc = locate(region);
@@ -612,6 +705,63 @@
     }
     if (region) fromTableDo(() => select(region));
   });
+  // Copy a region (with its children) right after itself, nudged so the copy is visible.
+  const duplicateRegion = (region) => {
+    const loc = locate(region);
+    const copy = JSON.parse(JSON.stringify(region));
+    copy.x = Math.min(region.x + 0.03, 1 - region.w);
+    copy.y = Math.min(region.y + 0.03, 1 - region.h);
+    loc.list.splice(loc.list.indexOf(region) + 1, 0, copy);
+    loc.layer.save();
+    loc.layer.render();
+    return copy;
+  };
+
+  const runBulk = (act) => {
+    const regions = rowRegions.filter((r) => picked.has(r));
+    if (!regions.length) return;
+    if (act === "clear") {
+      picked.clear();
+      return updateBulk();
+    }
+    if (act === "remove") {
+      regions.forEach(removeRegion);
+      return;
+    }
+    if (act === "duplicate") {
+      // A picked parent already brings its picked children along.
+      const tops = regions.filter((r) => !regions.some((a) => a !== r && contains(a, r)));
+      const copies = tops.map(duplicateRegion);
+      picked.clear();
+      copies.forEach((c) => picked.add(c));
+      layers.forEach((l) => l.render());
+      return;
+    }
+    if (act !== "apply") return;
+    const field = (name) => bulk.querySelector(`[name="bulk-${name}"]`);
+    const value = (name) => field(name).value.trim();
+    const num = (name) => {
+      const v = field(name).valueAsNumber;
+      return Number.isFinite(v) ? v / 100 : null;
+    };
+    const shape = value("shape"), role = value("role"), label = value("label");
+    const level = field("level").valueAsNumber;
+    for (const r of regions) {
+      if (shape) r.shape = shape;
+      if (role) r.role = role;
+      if (label) r.label = label;
+      // Size before position so the clamping sees the final size.
+      for (const k of ["w", "h", "x", "y"]) {
+        const v = num(k);
+        if (v !== null) setBox(r, k, v);
+      }
+    }
+    if (Number.isFinite(level)) regions.forEach((r) => setLevel(r, Math.round(level)));
+    layers.forEach((l) => { l.save(); l.render(); });
+    bulk.querySelectorAll("input").forEach((i) => { i.value = ""; });
+    bulk.querySelectorAll("select").forEach((i) => { i.value = ""; });
+  };
+
   const focusNewRow = (region) => {
     const i = rowRegions.indexOf(region);
     tbody.querySelector(`tr[data-row="${i}"] textarea[name="label"]`)?.focus();
@@ -623,19 +773,14 @@
   form.addEventListener("input", (e) => {
     const region = regionOfEvent(e);
     const l = region && layerOf(region);
-    if (!l) return;
+    if (!l || e.target.type === "checkbox") return;
     if (e.target.name === "label") region.label = e.target.value.trim();
     else if (e.target.name === "shape") region.shape = e.target.value;
     else if (e.target.name === "role") region.role = e.target.value;
     else if (BOX_KEYS.includes(e.target.name)) {
       const v = e.target.valueAsNumber / 100;
       if (!Number.isFinite(v)) return;
-      const k = e.target.name;
-      const size = k === "x" || k === "w" ? "w" : "h";
-      const pos = size === "w" ? "x" : "y";
-      // Keep the region inside its parent.
-      if (k === pos) region[k] = Math.min(Math.max(v, 0), 1 - region[size]);
-      else region[k] = Math.min(Math.max(v, 0.001), 1 - region[pos]);
+      setBox(region, e.target.name, v);
     }
     fromTableDo(() => l.render());
     l.save();
@@ -753,6 +898,10 @@
 
   form.addEventListener("keydown", (e) => {
     e.stopPropagation();
+    if (e.key === "Enter" && e.target.closest?.(".bulk") && e.target.tagName === "INPUT") {
+      e.preventDefault();
+      return runBulk("apply");
+    }
     if (e.target.name === "level" && ["Enter", "ArrowUp", "ArrowDown"].includes(e.key)) levelKey = true;
     const isHandle = e.target.dataset?.rowAct === "reorder";
     if ((e.key !== "ArrowUp" && e.key !== "ArrowDown") || !(isHandle || e.altKey)) return;
@@ -845,7 +994,7 @@
   let size = null;
   // Table views: wide table, narrow cards, compact cards. Auto picks by available width.
   const VIEW_KEY = "anno:toolbar-view";
-  const WIDE_MIN = 620;
+  const WIDE_MIN = 860;
   let view = "auto";
   try {
     const saved = localStorage.getItem(VIEW_KEY);
