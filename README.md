@@ -15,7 +15,8 @@ Open `dist/index.html`. The page starts anno on an example SVG without installin
 - Drag on an image to draw a region. Drawing inside a region nests the new one.
 - Type a label and press Enter. Double-click a region to relabel it.
 - Click a region to select it; Delete removes it.
-- **Duplicate** a row with ⧉: the copy (with its children) follows the original, nudged 3% so it is visible.
+- The current region (the last one whose field you edited, or that you clicked) is marked `aria-current="true"` on its table row and on the image. Buttons and tick boxes don't change it.
+- **Duplicate** a row with ⧉: the copy (with its children) follows the original, nudged 3% so it is visible. It works on any row, without selecting anything, and leaves the current region alone.
 - **Bulk edit:** tick rows with their checkboxes (Shift-click ticks a range; **Select all** ticks everything). A bar appears under the table with Shape, Role, Level, Label and X/Y/W/H fields; fill in only the ones to change, then **Apply** (or press Enter). The bar also has **Duplicate**, **Delete** and **Clear**. If a parent and its children are all ticked, Duplicate copies the parent once, with its children.
 - Move the toolbar by dragging its ⠿ grip, or focus the grip and use the arrow keys (Shift for bigger steps). It stays on screen and its position is remembered.
 - Resize it with the ◢ handle in its bottom-right corner (drag, or focus it and use the arrow keys; Shift for bigger steps). Double-click the handle or press Enter on it to reset. The table scrolls inside; the size is remembered.

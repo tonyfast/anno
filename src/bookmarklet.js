@@ -63,6 +63,12 @@
     };
   };
 
+  // The current region is flagged with aria-current, on its table row and on the image.
+  const markCurrent = (node, on) => {
+    if (on) node.setAttribute("aria-current", "true");
+    else node.removeAttribute("aria-current");
+  };
+
   const pct = (n) => `${(n * 100).toFixed(3)}%`;
   const depthColor = (depth) => COLORS[depth % COLORS.length];
 
@@ -136,6 +142,7 @@
             pointerEvents: "none",
           },
         );
+        markCurrent(node, region === selected);
         if (region.role === "heading") node.setAttribute("aria-level", String(Math.min(depth + 1, 6)));
         const label = el(
           "span",
@@ -434,7 +441,7 @@
       .wrap[data-view="narrow"]:not(.sized), .wrap[data-view="compact"]:not(.sized) { width:min(360px, calc(100vw - 24px)) }
       tbody tr { cursor:pointer }
       tbody tr:hover { background:#333 }
-      tbody tr[aria-selected="true"] { background:#2a9d8f55 }
+      tbody tr[aria-current="true"] { background:#2a9d8f55 }
       .dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:6px }
       .single .img { display:none }
       td.level { text-align:center; color:#aaa }
@@ -540,7 +547,7 @@
   onChange = () => {
     if (fromTable) {
       for (const tr of tbody.rows) {
-        if (tr.dataset.row) tr.setAttribute("aria-selected", String(rowRegions[+tr.dataset.row] === selected));
+        if (tr.dataset.row) markCurrent(tr, rowRegions[+tr.dataset.row] === selected);
       }
       return;
     }
@@ -550,7 +557,8 @@
       let prevLevel = 0;
       const walk = (list, depth) => list.forEach((r) => {
         rowRegions.push(r);
-        const tr = el("tr", { "aria-selected": String(r === selected) });
+        const tr = el("tr");
+        markCurrent(tr, r === selected);
         tr.dataset.row = rowRegions.length - 1;
         const cell = (text, cls) => {
           const td = el("td");
@@ -688,9 +696,9 @@
     }
     const act = e.target.closest("[data-row-act]")?.dataset.rowAct;
     if (act === "duplicate" && region) {
-      const copy = duplicateRegion(region);
-      select(copy);
-      return focusNewRow(copy);
+      duplicateRegion(region);
+      tbody.querySelector(`tr[data-row="${rowRegions.indexOf(region)}"] [data-row-act="duplicate"]`)?.focus();
+      return;
     }
     if (act === "remove" && region) return removeRegion(region);
     if ((act === "move-up" || act === "move-down") && region) {
@@ -768,7 +776,8 @@
   };
   form.addEventListener("focusin", (e) => {
     const region = regionOfEvent(e);
-    if (region && region !== selected) fromTableDo(() => select(region));
+    const field = e.target.matches?.('input:not([type="checkbox"]), select, textarea');
+    if (region && field && region !== selected) fromTableDo(() => select(region));
   });
   form.addEventListener("input", (e) => {
     const region = regionOfEvent(e);
