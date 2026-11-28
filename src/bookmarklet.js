@@ -342,6 +342,11 @@
       tbody tr[aria-selected="true"] { background:#2a9d8f55 }
       .dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:6px }
       .empty { color:#999; cursor:default }
+      .handle { cursor:grab; color:#999; padding:0 6px 0 0; user-select:none; border-radius:3px }
+      .handle:hover { color:#fff }
+      .handle:focus-visible { outline:2px solid #2a9d8f }
+      tbody tr.drop td { box-shadow:inset 0 2px #2a9d8f }
+      tbody tr.dragging { opacity:.4 }
     </style>
     <div class="bar" role="toolbar" aria-label="anno">
       <span>anno</span>
@@ -408,7 +413,13 @@
           o.selected = r.shape === v;
           select.appendChild(o);
         }
-        shape.append(dot, select);
+        const handle = el("span", {
+          role: "button", tabindex: "0", draggable: "true", "data-row-act": "reorder", class: "handle",
+          "aria-label": `Reorder region ${rowRegions.length}. Press Up or Down arrow to move among siblings.`,
+          title: "Drag to reorder (or Up/Down; Alt+Up/Down from any field)",
+        });
+        handle.textContent = "⠿";
+        shape.append(handle, dot, select);
         const text = cell("");
         const input = el("textarea", {
           name: "label", rows: "1", placeholder: "label", "aria-label": `Label of region ${rowRegions.length}`,
@@ -493,7 +504,95 @@
     const region = regionOfEvent(e);
     if (region && BOX_KEYS.includes(e.target.name)) e.target.value = String(+(region[e.target.name] * 100).toFixed(1));
   });
-  form.addEventListener("keydown", (e) => e.stopPropagation());
+
+  // Reordering: siblings only (their order is the stacking order on the image).
+  const locate = (target) => {
+    for (const layer of layers) {
+      const chain = [];
+      const walk = (list) => {
+        for (const r of list) {
+          chain.push(r);
+          if (r === target) return list;
+          const found = walk(r.children);
+          if (found) return found;
+          chain.pop();
+        }
+        return null;
+      };
+      const list = walk(layer.root.children);
+      if (list) return { layer, list, chain };
+    }
+    return null;
+  };
+
+  const moveTo = (region, index) => {
+    const loc = locate(region);
+    if (!loc) return false;
+    const from = loc.list.indexOf(region);
+    const to = Math.min(Math.max(index, 0), loc.list.length - 1);
+    if (from === to) return false;
+    loc.list.splice(from, 1);
+    loc.list.splice(to, 0, region);
+    loc.layer.save();
+    loc.layer.render();
+    return true;
+  };
+
+  const refocus = (region, control) => {
+    const sel = control.name ? `[name="${control.name}"]` : `[data-row-act="${control.dataset.rowAct}"]`;
+    tbody.querySelector(`tr[data-row="${rowRegions.indexOf(region)}"] ${sel}`)?.focus();
+  };
+
+  form.addEventListener("keydown", (e) => {
+    e.stopPropagation();
+    const isHandle = e.target.dataset?.rowAct === "reorder";
+    if ((e.key !== "ArrowUp" && e.key !== "ArrowDown") || !(isHandle || e.altKey)) return;
+    const region = regionOfEvent(e);
+    const loc = region && locate(region);
+    if (!loc) return;
+    e.preventDefault();
+    moveTo(region, loc.list.indexOf(region) + (e.key === "ArrowUp" ? -1 : 1));
+    refocus(region, e.target);
+  });
+
+  let dragged = null;
+  const clearDrop = () => tbody.querySelectorAll(".drop, .dragging").forEach((t) => t.classList.remove("drop", "dragging"));
+  // The sibling of the dragged region that the hovered row belongs to (itself or an ancestor).
+  const dropTarget = (e) => {
+    const over = regionOfEvent(e);
+    const loc = dragged && over && locate(over);
+    const sibling = loc && loc.chain.find((r) => r !== dragged && locate(dragged)?.list.includes(r));
+    return sibling || null;
+  };
+  form.addEventListener("dragstart", (e) => {
+    if (e.target.dataset?.rowAct !== "reorder") return;
+    dragged = regionOfEvent(e);
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", dragged?.label || "region");
+    const tr = e.target.closest("tr");
+    e.dataTransfer.setDragImage(tr, 0, 0);
+    tr.classList.add("dragging");
+  });
+  form.addEventListener("dragover", (e) => {
+    const target = dropTarget(e);
+    tbody.querySelectorAll(".drop").forEach((t) => t.classList.remove("drop"));
+    if (!target) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    tbody.querySelector(`tr[data-row="${rowRegions.indexOf(target)}"]`)?.classList.add("drop");
+  });
+  form.addEventListener("drop", (e) => {
+    const target = dropTarget(e);
+    if (!target) return;
+    e.preventDefault();
+    const region = dragged;
+    dragged = null;
+    moveTo(region, locate(target).list.indexOf(target));
+  });
+  form.addEventListener("dragend", () => {
+    dragged = null;
+    clearDrop();
+  });
   shadow.addEventListener("click", (e) => {
     const b = e.target.closest("button");
     if (!b) return;
