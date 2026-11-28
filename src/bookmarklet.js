@@ -129,11 +129,47 @@
     state.observer.observe(img);
     state.observer.observe(parent);
 
+    // Read a CSS-resized shape back into the model (as fractions of its parent).
+    const watchResize = (region, node, host) => {
+      state.shapeObserver?.disconnect();
+      state.shapeObserver = new ResizeObserver(() => {
+        // CSS resize writes pixel sizes inline; ours are percentages. Anything else is just layout.
+        if (!node.style.width.endsWith("px") && !node.style.height.endsWith("px")) return;
+        const pr = host.getBoundingClientRect();
+        const nr = node.getBoundingClientRect();
+        if (!pr.width || !pr.height) return;
+        const w = Math.min(Math.max(nr.width / pr.width, 0.001), 1 - region.x);
+        const h = Math.min(Math.max(nr.height / pr.height, 0.001), 1 - region.y);
+        if (Math.abs(w - region.w) < 5e-4 && Math.abs(h - region.h) < 5e-4) return;
+        Object.assign(region, { w, h });
+        css(node, { width: pct(w), height: pct(h) });
+        syncBox(region);
+        clearTimeout(state.saveTimer);
+        state.saveTimer = setTimeout(() => state.save(), 200);
+        if (!finishing) {
+          finishing = true;
+          const done = () => {
+            finishing = false;
+            removeEventListener("mouseup", done, true);
+            removeEventListener("pointerup", done, true);
+            state.save();
+            render();
+          };
+          addEventListener("mouseup", done, true);
+          addEventListener("pointerup", done, true);
+        }
+      });
+      state.shapeObserver.observe(node);
+    };
+    let finishing = false;
+
     const render = () => {
+      state.shapeObserver?.disconnect();
       layer.replaceChildren();
       state.nodes.clear();
       const walk = (region, host, depth) => {
         const color = depthColor(depth);
+        const isCurrent = region === selected;
         const node = el(
           "div",
           {
@@ -149,24 +185,43 @@
             width: pct(region.w),
             height: pct(region.h),
             boxSizing: "border-box",
-            // An inset shadow, not a border, so children are positioned against the full box.
-            boxShadow: `inset 0 0 0 2px ${color}`,
-            borderRadius: region.shape === "circle" ? "50%" : "2px",
-            background: region === selected ? `${color}33` : "transparent",
-            pointerEvents: "none",
+            pointerEvents: isCurrent ? "auto" : "none",
+            // The current region is resizable with CSS `resize`; its size is read back into the model.
+            ...(isCurrent
+              ? {
+                  resize: "both",
+                  overflow: "hidden",
+                  minWidth: "8px",
+                  minHeight: "8px",
+                  maxWidth: pct(1 - region.x),
+                  maxHeight: pct(1 - region.y),
+                }
+              : {}),
           },
         );
-        markCurrent(node, region === selected);
+        // The outline is an inset shadow on an inner element (not a border), so children are
+        // positioned against the full box and a circle's resize corner is not clipped.
+        node.appendChild(el("div", { "data-anno-shape": "" }, {
+          position: "absolute",
+          inset: "0",
+          boxShadow: `inset 0 0 0 2px ${color}`,
+          borderRadius: region.shape === "circle" ? "50%" : "2px",
+          background: isCurrent ? `${color}33` : "transparent",
+          pointerEvents: "none",
+        }));
+        markCurrent(node, isCurrent);
         if (region.role === "heading") node.setAttribute("aria-level", String(Math.min(depth + 1, 6)));
         const label = el(
           "span",
           { "data-anno-label": "" },
           {
             position: "absolute",
-            left: "50%",
+            // Above the box normally; inside it for the current region, whose box clips overflow.
+            left: isCurrent ? "0" : "50%",
             top: "0",
-            transform: "translate(-50%, -100%)",
-            maxWidth: "240px",
+            transform: isCurrent ? "none" : "translate(-50%, -100%)",
+            maxWidth: isCurrent ? "100%" : "240px",
+            boxSizing: "border-box",
             padding: "1px 6px",
             font: "12px/1.4 system-ui, sans-serif",
             color: "#fff",
@@ -181,6 +236,7 @@
         node.appendChild(label);
         host.appendChild(node);
         state.nodes.set(region, node);
+        if (isCurrent) watchResize(region, node, host);
         region.children.forEach((c) => walk(c, node, depth + 1));
       };
       root.children.forEach((r) => walk(r, layer, 0));
@@ -257,6 +313,12 @@
     let drag = null;
     layer.addEventListener("pointerdown", (e) => {
       if (!active || e.button !== 0 || e.target.closest("[contenteditable]")) return;
+      const current = selected && state.nodes.get(selected);
+      if (current) {
+        const r = current.getBoundingClientRect();
+        const onCorner = e.clientX > r.right - 18 && e.clientX <= r.right + 2 && e.clientY > r.bottom - 18 && e.clientY <= r.bottom + 2;
+        if (onCorner) return;
+      }
       e.preventDefault();
       e.stopPropagation();
       document.activeElement?.blur?.();
@@ -578,6 +640,14 @@
     const pos = size === "w" ? "x" : "y";
     if (k === pos) region[k] = Math.min(Math.max(v, 0), 1 - region[size]);
     else region[k] = Math.min(Math.max(v, 0.001), 1 - region[pos]);
+  };
+  // Show a region's current box in its table row without rebuilding the table.
+  const syncBox = (region) => {
+    const tr = tbody.querySelector(`tr[data-row="${rowRegions.indexOf(region)}"]`);
+    for (const k of BOX_KEYS) {
+      const input = tr?.querySelector(`input[name="${k}"]`);
+      if (input) input.value = String(+(region[k] * 100).toFixed(1));
+    }
   };
   const layerOf = (region) => layers.find((l) => l.nodes.has(region));
 
