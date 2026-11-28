@@ -15,6 +15,8 @@ Open `dist/index.html`. The page starts anno on an example SVG without installin
 - Drag on an image to draw a region. Drawing inside a region nests the new one.
 - Type a label and press Enter. Double-click a region to relabel it.
 - Click a region to select it; Delete removes it.
+- Each row shows its **Level**: the nesting depth (1 = top level). Regions also carry `data-anno-level` in the DOM.
+- You can pre-seed an element with `data-anno-regions='[{"shape":"rect","x":0,"y":0,"w":1,"h":1,"label":"…","children":[…]}]'` (fractions of the parent); saved annotations in `localStorage` win unless `data-anno-persist="false"` is set, which also disables saving. The install page's example uses both.
 - A form under the toolbar holds a table of every region. Its shape (select), label (textarea), and X/Y/W/H box (numbers, % of the parent) fields edit the region live; box values are clamped to stay inside the parent. Each row has **+** (add a nested region) and **✕** (remove it and its children); **+ Add region** adds a top-level region. Focusing a row selects the region.
 - Reorder rows among their siblings by dragging the ⠿ handle onto another row, or with the ▲/▼ buttons next to it (keyboard-friendly), or Up/Down on the handle, or Alt+Up/Down from any field in the row. Order is stacking order: later regions sit on top and win hit-testing.
 - **Copy JSON** exports nested regions as fractions (0–1) of their parent.

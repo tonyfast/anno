@@ -35,6 +35,16 @@
     return px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h;
   };
 
+  const normalize = (r) => {
+    const num = (v, d) => (Number.isFinite(+v) ? Math.min(1, Math.max(0, +v)) : d);
+    return {
+      shape: r.shape === "circle" ? "circle" : "rect",
+      x: num(r.x, 0), y: num(r.y, 0), w: Math.max(num(r.w, 1), 0.001), h: Math.max(num(r.h, 1), 0.001),
+      label: typeof r.label === "string" ? r.label : "",
+      children: Array.isArray(r.children) ? r.children.map(normalize) : [],
+    };
+  };
+
   const pct = (n) => `${(n * 100).toFixed(3)}%`;
   const depthColor = (depth) => COLORS[depth % COLORS.length];
 
@@ -91,6 +101,7 @@
           "div",
           {
             "data-anno-region": region.shape,
+            "data-anno-level": depth + 1,
             role: "group",
             "aria-label": region.label || `${region.shape} region`,
           },
@@ -137,16 +148,25 @@
     };
     state.render = render;
 
+    const persist = img.getAttribute("data-anno-persist") !== "false";
     state.save = () => {
+      if (!persist) return;
       try {
         localStorage.setItem(storeKey(src), JSON.stringify(root.children));
       } catch {}
     };
 
-    try {
-      const saved = JSON.parse(localStorage.getItem(storeKey(src)) || "[]");
-      if (Array.isArray(saved)) root.children = saved;
-    } catch {}
+    // Regions come from localStorage, else from the element's data-anno-regions JSON.
+    const load = (json) => {
+      try {
+        const list = JSON.parse(json);
+        return Array.isArray(list) ? list.map(normalize) : null;
+      } catch {
+        return null;
+      }
+    };
+    const saved = persist && load(localStorage.getItem(storeKey(src)));
+    root.children = saved || load(img.getAttribute("data-anno-regions")) || [];
     render();
 
     // Deepest region containing a point (in layer fractions).
@@ -334,13 +354,15 @@
       input, select, textarea { font:inherit; color:#eee; background:#111; border:1px solid #555;
                       border-radius:4px; padding:2px 4px; box-sizing:border-box }
       input:focus, select:focus, textarea:focus { outline:2px solid #2a9d8f; border-color:transparent }
-      textarea[name="label"] { width:130px; min-height:24px; resize:vertical; display:block }
-      input[type="number"] { width:46px }
+      textarea[name="label"] { width:110px; min-height:24px; resize:vertical; display:block }
+      input[type="number"] { width:54px }
       form > button { margin:4px 8px 6px }
       tbody tr { cursor:pointer }
       tbody tr:hover { background:#333 }
       tbody tr[aria-selected="true"] { background:#2a9d8f55 }
       .dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:6px }
+      .single .img { display:none }
+      td.level { text-align:center; color:#aaa }
       .empty { color:#999; cursor:default }
       .handle { cursor:grab; color:#999; padding:0 6px 0 0; user-select:none; border-radius:3px }
       .handle:hover { color:#fff }
@@ -362,7 +384,7 @@
     <div class="panel">
       <form aria-label="Annotated regions" autocomplete="off">
         <table>
-          <thead><tr><th>Img</th><th>Shape</th><th>Label</th>
+          <thead><tr><th class="img">Img</th><th title="Nesting depth: 1 = top level">Level</th><th>Shape</th><th>Label</th>
             <th title="% of parent">X</th><th title="% of parent">Y</th><th title="% of parent">W</th><th title="% of parent">H</th><th></th></tr></thead>
           <tbody></tbody>
         </table>
@@ -403,9 +425,10 @@
           tr.appendChild(td);
           return td;
         };
-        cell(i + 1);
+        cell(i + 1, "img");
+        cell(depth + 1, "level");
         const shape = cell("");
-        shape.style.paddingLeft = `${8 + depth * 14}px`;
+        shape.style.paddingLeft = `${5 + depth * 10}px`;
         const dot = el("span", {}, { background: depthColor(depth) });
         dot.className = "dot";
         const select = el("select", { name: "shape", "aria-label": `Shape of region ${rowRegions.length}` });
@@ -465,13 +488,14 @@
     });
     if (!rows.length) {
       const tr = el("tr", {}, { cursor: "default" });
-      const td = el("td", { colspan: "8" });
+      const td = el("td", { colspan: "9" });
       td.className = "empty";
       td.textContent = "No regions yet. Drag on an image to draw one.";
       tr.appendChild(td);
       rows.push(tr);
     }
     tbody.replaceChildren(...rows);
+    panel.classList.toggle("single", layers.length < 2);
   };
 
   const regionOfEvent = (e) => {
