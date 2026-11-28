@@ -24,7 +24,7 @@
     // Reading mode: labels appear on hover, keyboard focus or tap (pin); the shape is lightly highlighted.
     "[data-anno-reading] [data-anno-region]:hover>[data-anno-label]:not([data-empty])," +
     "[data-anno-reading] [data-anno-region]:focus-within>[data-anno-label]:not([data-empty])," +
-    "[data-anno-reading] [data-anno-pinned]>[data-anno-label]:not([data-empty]){display:block!important}" +
+    "[data-anno-reading] [data-anno-pinned]>[data-anno-label]:not([data-empty]){display:block!important;opacity:1!important}" +
     "[data-anno-reading] [data-anno-region]:hover>[data-anno-shape]," +
     "[data-anno-reading] [data-anno-region]:focus>[data-anno-shape]," +
     "[data-anno-reading] [data-anno-pinned]>[data-anno-shape]{background:rgba(255,255,255,.22)!important}" +
@@ -388,13 +388,15 @@
       const walk = (region, host, depth) => {
         const color = depthColor(depth);
         const isCurrent = !reading && region === selected;
+        // A labelled terminal (leaf) region carries its label as real text content, not an aria-label.
+        const textLeaf = !!region.label && !region.children.length;
         const node = el(
           "div",
           {
             "data-anno-region": region.shape,
             "data-anno-level": depth + 1,
             role: region.role || "group",
-            "aria-label": region.label || `${region.shape} region`,
+            ...(textLeaf ? {} : { "aria-label": region.label || `${region.shape} region` }),
             tabindex: "0",
           },
           {
@@ -463,11 +465,14 @@
         );
         label.textContent = region.label || "";
         if (!region.label) label.setAttribute("data-empty", "");
-        // Reading mode: the region's accessible name already carries the label, so hide the chip from
-        // assistive tech and from view until hover, focus or tap reveals it.
+        // Reading mode: hide the chip from view until hover, focus or tap reveals it. A text leaf keeps it
+        // in the accessibility tree (transparent, not display:none); other regions are named by aria-label.
         if (reading) {
-          label.setAttribute("aria-hidden", "true");
-          css(label, { display: "none" });
+          if (textLeaf) css(label, { opacity: "0" });
+          else {
+            label.setAttribute("aria-hidden", "true");
+            css(label, { display: "none" });
+          }
         }
         node.appendChild(label);
         host.appendChild(node);
