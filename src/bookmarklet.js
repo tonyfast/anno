@@ -537,7 +537,7 @@
         </div>
       </form>
       <details class="outline-wrap" open>
-        <summary>Outline <small>Enter adds a sibling; Alt+arrows move and indent</small></summary>
+        <summary>Outline <small>Enter adds a sibling; Alt+Up/Down changes row; Alt+Left/Right indents</small></summary>
         <div class="outline"></div>
       </details>
     </div>
@@ -587,8 +587,8 @@
   const OUTLINE_ACTIONS = [
     ["outdent", "←", "Outdent (Alt+Left)"],
     ["indent", "→", "Indent under the item above (Alt+Right)"],
-    ["up", "▲", "Move up (Alt+Up)"],
-    ["down", "▼", "Move down (Alt+Down)"],
+    ["up", "▲", "Move up (Alt+Shift+Up)"],
+    ["down", "▼", "Move down (Alt+Shift+Down)"],
     ["add-child", "+", "Add a nested region"],
     ["remove", "✕", "Remove region and its children"],
   ];
@@ -750,7 +750,21 @@
       e.preventDefault();
       return addSiblingAfter(region);
     }
-    const act = e.altKey && { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "outdent", ArrowRight: "indent" }[e.key];
+    // Alt+Up/Down moves focus to the same column in the row above/below.
+    if (e.altKey && !e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+      e.preventDefault();
+      const items = [...outlineEl.querySelectorAll(".item")];
+      const next = items[items.indexOf(e.target.closest(".item")) + (e.key === "ArrowUp" ? -1 : 1)];
+      const column = e.target.name ? `[name="${e.target.name}"]` : `[data-o-act="${e.target.dataset?.oAct}"]`;
+      const target = next && (next.querySelector(`${column}:not([disabled])`) || next.querySelector("textarea"));
+      target?.focus();
+      if (target?.select && target.tagName !== "SELECT") target.select();
+      return;
+    }
+    // Alt+Shift+Up/Down reorders among siblings; Alt+Left/Right outdents or indents.
+    const act = e.altKey && {
+      ArrowUp: e.shiftKey && "up", ArrowDown: e.shiftKey && "down", ArrowLeft: "outdent", ArrowRight: "indent",
+    }[e.key];
     if (act) {
       e.preventDefault();
       return outlineAct(region, act, true);
