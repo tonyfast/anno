@@ -310,19 +310,17 @@
 
     const src = ident.id;
     const root = { children: [] };
+    const layerLabel = `Annotations for ${inside ? describeEl(img) : img.alt || img.getAttribute("aria-label") || src}`;
     const layer = el(
       "div",
-      {
-        "data-anno-layer": "",
-        role: "group",
-        "aria-label": `Annotations for ${inside ? describeEl(img) : img.alt || img.getAttribute("aria-label") || src}`,
-      },
+      // In reading mode the layer is a plain wrapper: no role and no name, so only the regions are announced.
+      reading ? { "data-anno-layer": "" } : { "data-anno-layer": "", role: "group", "aria-label": layerLabel },
       { position: "absolute", zIndex: 2147483000, pointerEvents: "auto", touchAction: "none" },
     );
     parent.appendChild(layer);
 
     const nodeRegion = new WeakMap();
-    const state = { img, inside, name: inside ? describeEl(img) : img.alt || img.getAttribute("aria-label") || src, tag: img.tagName.toLowerCase(), picked: false, parent, layer, root, src, restorePosition, nodes: new Map(), nodeRegion, persist: img.getAttribute("data-anno-persist") !== "false" };
+    const state = { img, inside, layerLabel, name: inside ? describeEl(img) : img.alt || img.getAttribute("aria-label") || src, tag: img.tagName.toLowerCase(), picked: false, parent, layer, root, src, restorePosition, nodes: new Map(), nodeRegion, persist: img.getAttribute("data-anno-persist") !== "false" };
 
     const place = () => {
       if (inside) {
@@ -2182,6 +2180,13 @@
     layers.forEach((l) => {
       css(l.layer, { pointerEvents: reading ? "none" : "auto", touchAction: reading ? "auto" : "none" });
       l.layer.toggleAttribute("data-anno-reading", reading);
+      if (reading) {
+        l.layer.removeAttribute("role");
+        l.layer.removeAttribute("aria-label");
+      } else {
+        l.layer.setAttribute("role", "group");
+        l.layer.setAttribute("aria-label", l.layerLabel);
+      }
     });
     if (reading) {
       rstatus.textContent = HINT;
