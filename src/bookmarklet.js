@@ -5,6 +5,13 @@
   const KEY = "__anno__";
   if (window[KEY]) return window[KEY].toggle();
 
+  // Visible keyboard focus for regions (they sit in the page, outside the toolbar's shadow root).
+  const focusStyle = document.createElement("style");
+  focusStyle.textContent =
+    "[data-anno-region]:focus{outline:none}" +
+    "[data-anno-region]:focus-visible{outline:3px solid #fff;outline-offset:-3px;box-shadow:0 0 0 2px #000}";
+  document.head.appendChild(focusStyle);
+
   const MIN_PX = 8;
   const MAX_LEVEL = 6;
   const MIN_IMG = 80;
@@ -126,7 +133,8 @@
     );
     parent.appendChild(layer);
 
-    const state = { img, parent, layer, root, src, restorePosition, nodes: new Map(), persist: img.getAttribute("data-anno-persist") !== "false" };
+    const nodeRegion = new WeakMap();
+    const state = { img, parent, layer, root, src, restorePosition, nodes: new Map(), nodeRegion, persist: img.getAttribute("data-anno-persist") !== "false" };
 
     const place = () => {
       const ir = img.getBoundingClientRect();
@@ -191,6 +199,7 @@
             "data-anno-level": depth + 1,
             role: region.role || "group",
             "aria-label": region.label || `${region.shape} region`,
+            tabindex: "0",
           },
           {
             position: "absolute",
@@ -250,6 +259,7 @@
         node.appendChild(label);
         host.appendChild(node);
         state.nodes.set(region, node);
+        nodeRegion.set(node, region);
         if (isCurrent) watchResize(region, node, host);
         region.children.forEach((c) => walk(c, node, depth + 1));
       };
@@ -374,6 +384,39 @@
       select(d.region || d.found);
       if (d.region) editLabel(state, d.region);
       state.save();
+    });
+
+    // Every region is a tab stop (outline order). Focusing one makes it the current region.
+    const refocus = (region) => state.nodes.get(region)?.focus({ preventScroll: true });
+    layer.addEventListener("focusin", (e) => {
+      const region = nodeRegion.get(e.target);
+      if (!region || region === selected) return;
+      select(region);
+      refocus(region);
+    });
+    layer.addEventListener("keydown", (e) => {
+      const region = nodeRegion.get(e.target);
+      if (!region || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === "Enter" || e.key === "F2") {
+        e.preventDefault();
+        e.stopPropagation();
+        return editLabel(state, region);
+      }
+      const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+      if (!d) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const step = 0.01;
+      if (e.shiftKey) {
+        if (d[0]) setBox(region, "w", region.w + d[0] * step);
+        if (d[1]) setBox(region, "h", region.h + d[1] * step);
+      } else {
+        if (d[0]) setBox(region, "x", region.x + d[0] * step);
+        if (d[1]) setBox(region, "y", region.y + d[1] * step);
+      }
+      state.save();
+      render();
+      refocus(region);
     });
 
     layer.addEventListener("dblclick", (e) => {
@@ -1657,6 +1700,7 @@
     });
     document.removeEventListener("keydown", onKey, true);
     removeEventListener("resize", onResize);
+    focusStyle.remove();
     host.remove();
     delete window[KEY];
   };
