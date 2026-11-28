@@ -36,10 +36,18 @@
   };
 
   // ARIA roles offered for a region. "group" is the default.
-  const ROLES = [
-    "group", "img", "figure", "region", "article", "note", "heading", "paragraph",
-    "caption", "list", "listitem", "term", "definition",
+  const ROLE_GROUPS = [
+    ["General", ["group", "generic", "img", "figure", "caption", "note"]],
+    ["Landmarks", ["banner", "complementary", "contentinfo", "form", "main", "navigation", "region", "search"]],
+    ["Document structure", [
+      "article", "document", "heading", "paragraph", "blockquote", "code", "math", "time",
+      "term", "definition", "emphasis", "strong", "subscript", "superscript", "deletion", "insertion",
+      "separator", "list", "listitem", "feed",
+    ]],
+    ["Table structure", ["table", "rowgroup", "row", "columnheader", "rowheader", "cell"]],
+    ["Other", ["status", "tooltip"]],
   ];
+  const ROLES = ROLE_GROUPS.flatMap(([, roles]) => roles);
 
   const normalize = (r) => {
     const num = (v, d) => (Number.isFinite(+v) ? Math.min(1, Math.max(0, +v)) : d);
@@ -524,11 +532,15 @@
         );
         const roleCell = cell("", "rol");
         const roleSelect = el("select", { name: "role", "aria-label": `Role of region ${rowRegions.length}` });
-        for (const v of ROLES) {
-          const o = el("option", { value: v });
-          o.textContent = v;
-          o.selected = (r.role || "group") === v;
-          roleSelect.appendChild(o);
+        for (const [name, roles] of ROLE_GROUPS) {
+          const optgroup = el("optgroup", { label: name });
+          for (const v of roles) {
+            const o = el("option", { value: v });
+            o.textContent = v;
+            o.selected = (r.role || "group") === v;
+            optgroup.appendChild(o);
+          }
+          roleSelect.appendChild(optgroup);
         }
         roleCell.appendChild(roleSelect);
         const text = cell("", "lab");
