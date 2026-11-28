@@ -1,9 +1,11 @@
 // anno: a semantic annotation layer over images, comics, and visualizations.
 // Each image gets an overlay layer appended to its parent container. Nested
 // rectangular and elliptical regions are drawn on the layer and labelled.
-(() => {
+(async () => {
   const KEY = "__anno__";
   if (window[KEY]) return window[KEY].toggle();
+  // Claim the slot now: loading saved data is asynchronous, and a second click must not start a second copy.
+  window[KEY] = { toggle() {}, destroy() {}, export: () => ({}), forgetPage: async () => {} };
 
   // Visible keyboard focus for regions (they sit in the page, outside the toolbar's shadow root).
   const focusStyle = document.createElement("style");
@@ -20,6 +22,126 @@
   const pageKey = location.href.split("#")[0];
   const storeKey = (id) => `anno:${pageKey}|${id}`;
   const historyKey = `anno:history:${pageKey}`;
+
+  // ---- Storage: IndexedDB, one record per page+container (regions), plus per-page history and
+  // picked containers. Older versions used localStorage, which is read once and migrated.
+  // If IndexedDB is unavailable, everything falls back to localStorage. ----
+  const storage = (() => {
+    const DB = "anno", STORE = "records";
+    const cache = new Map();      // "kind|id" -> data
+    const pending = new Map();    // "kind|id" -> record waiting to be written
+    let db = null;
+    let timer = 0;
+    let frozen = false;
+    const recordKey = (kind, id) => `${pageKey}|${kind}|${id}`;
+    const clone = (v) => JSON.parse(JSON.stringify(v));
+
+    const open = () => new Promise((resolve) => {
+      let settled = false;
+      const done = (v) => { if (!settled) { settled = true; resolve(v); } };
+      try {
+        const req = indexedDB.open(DB, 1);
+        req.onupgradeneeded = () => {
+          const store = req.result.createObjectStore(STORE, { keyPath: "key" });
+          store.createIndex("page", "page");
+        };
+        req.onsuccess = () => done(req.result);
+        req.onerror = () => done(null);
+        req.onblocked = () => done(null);
+        setTimeout(() => done(null), 2000);
+      } catch {
+        done(null);
+      }
+    });
+
+    const init = async () => {
+      db = await open();
+      if (!db) return;
+      try {
+        const rows = await new Promise((resolve, reject) => {
+          const req = db.transaction(STORE).objectStore(STORE).index("page").getAll(IDBKeyRange.only(pageKey));
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(req.error);
+        });
+        for (const row of rows) cache.set(`${row.kind}|${row.id}`, row.data);
+      } catch {
+        db = null;
+      }
+    };
+
+    const flush = () => {
+      clearTimeout(timer);
+      timer = 0;
+      if (!db || !pending.size || frozen) return;
+      const rows = [...pending.values()];
+      pending.clear();
+      try {
+        const tx = db.transaction(STORE, "readwrite");
+        const store = tx.objectStore(STORE);
+        rows.forEach((row) => store.put(row));
+      } catch {}
+    };
+
+    const legacyRead = (key) => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
+
+    return {
+      init,
+      flush,
+      get mode() { return db ? "indexeddb" : "localstorage"; },
+      // `legacy` lists old localStorage keys to migrate from when there is no saved record yet.
+      get(kind, id, legacy = []) {
+        const key = `${kind}|${id}`;
+        if (cache.has(key)) return clone(cache.get(key));
+        for (const old of legacy) {
+          const value = legacyRead(old);
+          if (value !== null && value !== undefined) {
+            if (db) {
+              this.set(kind, id, value);
+              try { localStorage.removeItem(old); } catch {}
+            }
+            return clone(value);
+          }
+        }
+        return null;
+      },
+      // Returns false only when a localStorage fallback write failed (out of space).
+      set(kind, id, data, legacyKey) {
+        if (frozen) return true;
+        const key = `${kind}|${id}`;
+        const value = clone(data);
+        cache.set(key, value);
+        if (!db) {
+          try { localStorage.setItem(legacyKey, JSON.stringify(value)); return true; } catch { return false; }
+        }
+        pending.set(key, { key: recordKey(kind, id), page: pageKey, kind, id, data: value, updated: Date.now() });
+        clearTimeout(timer);
+        timer = setTimeout(flush, 150);
+        return true;
+      },
+      // Forget everything saved for this page (used to reset an example).
+      async clearPage(legacyKeys = []) {
+        frozen = true;
+        clearTimeout(timer);
+        pending.clear();
+        cache.clear();
+        legacyKeys.forEach((k) => { try { localStorage.removeItem(k); } catch {} });
+        if (!db) return;
+        await new Promise((resolve) => {
+          const tx = db.transaction(STORE, "readwrite");
+          const req = tx.objectStore(STORE).index("page").openCursor(IDBKeyRange.only(pageKey));
+          req.onsuccess = () => {
+            const cursor = req.result;
+            if (cursor) { cursor.delete(); cursor.continue(); }
+          };
+          tx.oncomplete = tx.onerror = tx.onabort = () => resolve();
+        });
+      },
+    };
+  })();
+  await storage.init();
+  const flushOnHide = () => storage.flush();
+  addEventListener("pagehide", flushOnHide);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") storage.flush(); });
 
   // A stable id for each element: its source URL, else its id, else its tag. Repeats get a
   // numeric suffix so two elements on one page never share a saved record.
@@ -320,12 +442,10 @@
     state.save = () => {
       onSaved();
       if (!persist) return;
-      try {
-        localStorage.setItem(storeKey(src), JSON.stringify(root.children));
-      } catch {}
+      storage.set("regions", src, root.children, storeKey(src));
     };
 
-    // Regions come from localStorage, else from the element's data-anno-regions JSON.
+    // Regions come from saved data, else from the element's data-anno-regions JSON.
     const load = (json) => {
       try {
         const list = JSON.parse(json);
@@ -334,9 +454,10 @@
         return null;
       }
     };
-    const read = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
-    // Older versions keyed id-less elements as "element"; still read that for the first such element.
-    const saved = persist && (load(read(storeKey(src))) || (src === ident.legacy || src === img.tagName.toLowerCase() ? load(read(storeKey(ident.legacy))) : null));
+    // Older versions keyed id-less elements as "element" and kept data in localStorage; still read that.
+    const oldKeys = [storeKey(src)];
+    if (src === ident.legacy || src === img.tagName.toLowerCase()) oldKeys.push(storeKey(ident.legacy));
+    const saved = persist && load(JSON.stringify(storage.get("regions", src, oldKeys)));
     root.children = saved || load(img.getAttribute("data-anno-regions")) || [];
     render();
 
@@ -1027,19 +1148,13 @@
 
   const saveHistory = () => {
     if (!layers.some((l) => l.persist)) return;
-    const payload = (entries, index) => JSON.stringify({ index, entries });
     let entries = history.entries, index = history.index;
-    for (;;) {
-      try {
-        localStorage.setItem(historyKey, payload(entries, index));
-        return;
-      } catch {
-        // Out of space: drop the oldest half and retry.
-        if (entries.length <= 2) return;
-        const cut = Math.ceil(entries.length / 2);
-        entries = entries.slice(cut);
-        index = Math.max(0, index - cut);
-      }
+    // Only the localStorage fallback can run out of space; then drop the oldest half and retry.
+    while (!storage.set("history", "", { index, entries }, historyKey)) {
+      if (entries.length <= 2) return;
+      const cut = Math.ceil(entries.length / 2);
+      entries = entries.slice(cut);
+      index = Math.max(0, index - cut);
     }
   };
 
@@ -1047,7 +1162,7 @@
   const loadHistory = () => {
     if (!layers.some((l) => l.persist)) return false;
     try {
-      const saved = JSON.parse(localStorage.getItem(historyKey));
+      const saved = storage.get("history", "", [historyKey]);
       const top = saved?.entries?.[saved.index];
       if (!top || top.snap.join("\u0001") !== snapshot().join("\u0001")) return false;
       if (!saved.entries.every((e) => Array.isArray(e.snap) && e.snap.length === layers.length)) return false;
@@ -1766,6 +1881,8 @@
     });
     document.removeEventListener("keydown", onKey, true);
     removeEventListener("resize", onResize);
+    removeEventListener("pagehide", flushOnHide);
+    storage.flush();
     focusStyle.remove();
     host.remove();
     delete window[KEY];
@@ -1775,16 +1892,14 @@
   const pickedKey = `anno:containers:${pageKey}`;
   const readPicked = () => {
     try {
-      const list = JSON.parse(localStorage.getItem(pickedKey));
+      const list = storage.get("containers", "", [pickedKey]);
       return Array.isArray(list) ? list.filter((x) => typeof x === "string") : [];
     } catch {
       return [];
     }
   };
   const writePicked = () => {
-    try {
-      localStorage.setItem(pickedKey, JSON.stringify(layers.filter((l) => l.picked).map((l) => cssPath(l.img))));
-    } catch {}
+    storage.set("containers", "", layers.filter((l) => l.picked).map((l) => cssPath(l.img)), pickedKey);
   };
 
   // Layers changed: the saved history no longer lines up, so start it afresh.
@@ -1927,5 +2042,11 @@
   if (loadHistory()) updateHistoryUI();
   else record(true);
   if (!layers.length) startPick();
-  window[KEY] = { toggle, destroy, export: exportAll };
+  // Forget everything saved for this page: regions, history and picked containers.
+  const forgetPage = async () => {
+    const legacy = [historyKey, pickedKey, ...layers.map((l) => storeKey(l.src))];
+    await storage.clearPage(legacy);
+  };
+
+  window[KEY] = { toggle, destroy, export: exportAll, forgetPage, storage: storage.mode };
 })();
