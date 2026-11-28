@@ -318,7 +318,10 @@
       table { border-collapse:collapse; width:100% }
       th, td { text-align:left; padding:3px 8px; white-space:nowrap }
       th { position:sticky; top:0; background:#333; color:#aaa; font-weight:600 }
-      td.text { white-space:pre-wrap; min-width:80px; max-width:220px }
+      input, select { font:inherit; color:#eee; background:#111; border:1px solid #555;
+                      border-radius:4px; padding:2px 4px; box-sizing:border-box }
+      input:focus, select:focus { outline:2px solid #2a9d8f; border-color:transparent }
+      input[name="label"] { width:150px }
       tbody tr { cursor:pointer }
       tbody tr:hover { background:#333 }
       tbody tr[aria-selected="true"] { background:#2a9d8f55 }
@@ -335,16 +338,32 @@
       <button data-act="close" title="Remove anno">✕</button>
     </div>
     <div class="panel">
-      <table aria-label="Annotated regions">
-        <thead><tr><th>Img</th><th>Shape</th><th>Text</th><th>Box (% of parent)</th></tr></thead>
-        <tbody></tbody>
-      </table>
+      <form aria-label="Annotated regions" autocomplete="off">
+        <table>
+          <thead><tr><th>Img</th><th>Shape</th><th>Text</th><th>Box (% of parent)</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </form>
     </div>`;
   const panel = shadow.querySelector(".panel");
+  const form = shadow.querySelector("form");
   const tbody = shadow.querySelector("tbody");
   let rowRegions = [];
+  // While the user types in the table, update layers without rebuilding it (keeps focus).
+  let fromTable = false;
+  const fromTableDo = (fn) => {
+    fromTable = true;
+    try { fn(); } finally { fromTable = false; }
+  };
+  const layerOf = (region) => layers.find((l) => l.nodes.has(region));
 
   onChange = () => {
+    if (fromTable) {
+      for (const tr of tbody.rows) {
+        if (tr.dataset.row) tr.setAttribute("aria-selected", String(rowRegions[+tr.dataset.row] === selected));
+      }
+      return;
+    }
     rowRegions = [];
     const rows = [];
     layers.forEach((l, i) => {
@@ -364,8 +383,20 @@
         shape.style.paddingLeft = `${8 + depth * 14}px`;
         const dot = el("span", {}, { background: depthColor(depth) });
         dot.className = "dot";
-        shape.append(dot, r.shape === "circle" ? "circle" : "rect");
-        cell(r.label || "—", "text");
+        const select = el("select", { name: "shape", "aria-label": `Shape of region ${rowRegions.length}` });
+        for (const v of ["rect", "circle"]) {
+          const o = el("option", { value: v });
+          o.textContent = v;
+          o.selected = r.shape === v;
+          select.appendChild(o);
+        }
+        shape.append(dot, select);
+        const text = cell("");
+        const input = el("input", {
+          type: "text", name: "label", placeholder: "label", "aria-label": `Text of region ${rowRegions.length}`,
+        });
+        input.value = r.label || "";
+        text.appendChild(input);
         const n = (v) => Math.round(v * 100);
         cell(`${n(r.x)}, ${n(r.y)}, ${n(r.w)}×${n(r.h)}`);
         rows.push(tr);
@@ -384,10 +415,29 @@
     tbody.replaceChildren(...rows);
   };
 
-  tbody.addEventListener("click", (e) => {
+  const regionOfEvent = (e) => {
     const tr = e.target.closest("tr[data-row]");
-    if (tr) select(rowRegions[+tr.dataset.row]);
+    return tr && rowRegions[+tr.dataset.row];
+  };
+  form.addEventListener("submit", (e) => e.preventDefault());
+  form.addEventListener("click", (e) => {
+    const region = regionOfEvent(e);
+    if (region) fromTableDo(() => select(region));
   });
+  form.addEventListener("focusin", (e) => {
+    const region = regionOfEvent(e);
+    if (region && region !== selected) fromTableDo(() => select(region));
+  });
+  form.addEventListener("input", (e) => {
+    const region = regionOfEvent(e);
+    const l = region && layerOf(region);
+    if (!l) return;
+    if (e.target.name === "label") region.label = e.target.value.trim();
+    else if (e.target.name === "shape") region.shape = e.target.value;
+    fromTableDo(() => l.render());
+    l.save();
+  });
+  form.addEventListener("keydown", (e) => e.stopPropagation());
   shadow.addEventListener("click", (e) => {
     const b = e.target.closest("button");
     if (!b) return;
@@ -407,7 +457,8 @@
   document.documentElement.appendChild(host);
 
   const onKey = (e) => {
-    if (!active || e.target.isContentEditable) return;
+    const t = e.composedPath()[0];
+    if (!active || t.isContentEditable || /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName)) return;
     if (e.key === "Delete" || e.key === "Backspace") {
       if (selected) { e.preventDefault(); removeSelected(); }
     } else if (e.key === "Escape") select(null);
