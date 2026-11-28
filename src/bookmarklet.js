@@ -340,6 +340,14 @@
   const shadow = host.attachShadow({ mode: "open" });
   shadow.innerHTML = `
     <style>
+      .wrap { position:relative; display:flex; flex-direction:column; box-sizing:border-box }
+      .wrap.sized .panel { max-height:none }
+      .bar { flex:none }
+      .resize { position:absolute; right:3px; bottom:3px; width:16px; height:16px; cursor:nwse-resize;
+                color:#aaa; font:12px/16px system-ui, sans-serif; text-align:center; user-select:none;
+                touch-action:none; background:#222d; border-radius:3px }
+      .resize:hover { color:#fff }
+      .resize:focus-visible { outline:2px solid #2a9d8f }
       .bar { display:flex; gap:4px; padding:6px; background:#222; border-radius:8px;
              font:12px system-ui, sans-serif; box-shadow:0 2px 10px #0006; align-items:center }
       button { all:unset; cursor:pointer; padding:4px 8px; border-radius:5px; color:#eee; background:#444 }
@@ -350,7 +358,7 @@
       .grip:hover { color:#fff }
       .grip:focus-visible { outline:2px solid #2a9d8f }
       .grip:active { cursor:grabbing }
-      .panel { margin-top:6px; max-height:40vh; overflow:auto; background:#222; color:#ddd;
+      .panel { margin-top:6px; max-height:40vh; overflow:auto; flex:1 1 auto; min-height:0; background:#222; color:#ddd;
                border-radius:8px; font:12px system-ui, sans-serif; box-shadow:0 2px 10px #0006 }
       table { border-collapse:collapse; width:100% }
       th, td { text-align:left; padding:3px 5px; white-space:nowrap }
@@ -376,6 +384,7 @@
       tbody tr.drop td { box-shadow:inset 0 2px #2a9d8f }
       tbody tr.dragging { opacity:.4 }
     </style>
+    <div class="wrap">
     <div class="bar" role="toolbar" aria-label="anno">
       <span class="grip" role="button" tabindex="0" aria-label="Move anno toolbar. Drag, or use arrow keys (Shift for larger steps)." title="Drag to move (or arrow keys)">⠿ anno</span>
       <button data-tool="rect" aria-pressed="true" title="Draw rectangles">▭ Rect</button>
@@ -394,6 +403,8 @@
         </table>
         <button type="button" data-row-act="add-root" title="Add a region">+ Add region</button>
       </form>
+    </div>
+    <span class="resize" role="button" tabindex="0" aria-label="Resize anno toolbar. Drag, or use arrow keys (Shift for larger steps). Double-click or press Enter to reset." title="Drag to resize (double-click to reset)">◢</span>
     </div>`;
   const panel = shadow.querySelector(".panel");
   const form = shadow.querySelector("form");
@@ -687,12 +698,68 @@
     const pos = JSON.parse(localStorage.getItem(POS_KEY));
     if (pos && Number.isFinite(pos.left) && Number.isFinite(pos.top)) placeHost(pos.left, pos.top);
   } catch {}
-  const onResize = () => {
-    if (!moved()) return;
+  // Resizing: the wrap gets an explicit size; the table panel fills what the bar leaves.
+  const SIZE_KEY = "anno:toolbar-size";
+  const wrap = shadow.querySelector(".wrap");
+  const resizeHandle = shadow.querySelector(".resize");
+  let size = null;
+  const applySize = (w, h) => {
     const r = host.getBoundingClientRect();
-    placeHost(r.left, r.top);
+    const maxW = innerWidth - 24;
+    const maxH = innerHeight - Math.max(r.top, 0) - 8;
+    size = { w: Math.round(Math.min(Math.max(w, 300), maxW)), h: Math.round(Math.min(Math.max(h, 110), maxH)) };
+    css(wrap, { width: `${size.w}px`, height: active ? `${size.h}px` : "" });
+    wrap.classList.add("sized");
+  };
+  const resetSize = () => {
+    size = null;
+    css(wrap, { width: "", height: "" });
+    wrap.classList.remove("sized");
+    try { localStorage.removeItem(SIZE_KEY); } catch {}
+  };
+  const saveSize = () => {
+    try { localStorage.setItem(SIZE_KEY, JSON.stringify(size)); } catch {}
+  };
+  try {
+    const saved = JSON.parse(localStorage.getItem(SIZE_KEY));
+    if (saved && Number.isFinite(saved.w) && Number.isFinite(saved.h)) applySize(saved.w, saved.h);
+  } catch {}
+
+  const onResize = () => {
+    const r = host.getBoundingClientRect();
+    if (moved()) placeHost(r.left, r.top);
+    if (size) applySize(size.w, size.h);
   };
   addEventListener("resize", onResize);
+
+  let sizing = null;
+  resizeHandle.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const r = wrap.getBoundingClientRect();
+    sizing = { x: e.clientX, y: e.clientY, w: r.width, h: r.height };
+    resizeHandle.setPointerCapture(e.pointerId);
+  });
+  resizeHandle.addEventListener("pointermove", (e) => {
+    if (sizing) applySize(sizing.w + e.clientX - sizing.x, sizing.h + e.clientY - sizing.y);
+  });
+  resizeHandle.addEventListener("pointerup", () => {
+    if (!sizing) return;
+    sizing = null;
+    saveSize();
+  });
+  resizeHandle.addEventListener("dblclick", resetSize);
+  resizeHandle.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); return resetSize(); }
+    const step = e.shiftKey ? 40 : 10;
+    const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
+    if (!d) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const r = wrap.getBoundingClientRect();
+    applySize((size?.w ?? r.width) + d[0], (size?.h ?? r.height) + d[1]);
+    saveSize();
+  });
 
   const grip = shadow.querySelector(".grip");
   let grab = null;
@@ -735,6 +802,8 @@
     active = !active;
     layers.forEach((l) => css(l.layer, { display: active ? "" : "none" }));
     css(panel, { display: active ? "" : "none" });
+    css(resizeHandle, { display: active ? "" : "none" });
+    if (size) css(wrap, { height: active ? `${size.h}px` : "" });
   };
 
   const destroy = () => {
