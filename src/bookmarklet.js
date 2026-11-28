@@ -37,7 +37,7 @@
 
   // ARIA roles offered for a region. "group" is the default.
   const ROLE_GROUPS = [
-    ["General", ["group", "generic", "img", "figure", "caption", "note"]],
+    ["General", ["group", "presentation", "img", "figure", "caption", "note"]],
     ["Landmarks", ["banner", "complementary", "contentinfo", "form", "main", "navigation", "region", "search"]],
     ["Document structure", [
       "article", "document", "heading", "paragraph", "blockquote", "code", "math", "time",
