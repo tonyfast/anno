@@ -331,10 +331,10 @@
       table { border-collapse:collapse; width:100% }
       th, td { text-align:left; padding:3px 5px; white-space:nowrap }
       th { position:sticky; top:0; background:#333; color:#aaa; font-weight:600 }
-      input, select { font:inherit; color:#eee; background:#111; border:1px solid #555;
+      input, select, textarea { font:inherit; color:#eee; background:#111; border:1px solid #555;
                       border-radius:4px; padding:2px 4px; box-sizing:border-box }
-      input:focus, select:focus { outline:2px solid #2a9d8f; border-color:transparent }
-      input[name="label"] { width:110px }
+      input:focus, select:focus, textarea:focus { outline:2px solid #2a9d8f; border-color:transparent }
+      textarea[name="label"] { width:130px; min-height:24px; resize:vertical; display:block }
       input[type="number"] { width:46px }
       form > button { margin:4px 8px 6px }
       tbody tr { cursor:pointer }
@@ -355,7 +355,7 @@
     <div class="panel">
       <form aria-label="Annotated regions" autocomplete="off">
         <table>
-          <thead><tr><th>Img</th><th>Shape</th><th>Text</th>
+          <thead><tr><th>Img</th><th>Shape</th><th>Label</th>
             <th title="% of parent">X</th><th title="% of parent">Y</th><th title="% of parent">W</th><th title="% of parent">H</th><th></th></tr></thead>
           <tbody></tbody>
         </table>
@@ -410,8 +410,8 @@
         }
         shape.append(dot, select);
         const text = cell("");
-        const input = el("input", {
-          type: "text", name: "label", placeholder: "label", "aria-label": `Text of region ${rowRegions.length}`,
+        const input = el("textarea", {
+          name: "label", rows: "1", placeholder: "label", "aria-label": `Label of region ${rowRegions.length}`,
         });
         input.value = r.label || "";
         text.appendChild(input);
@@ -463,7 +463,7 @@
   });
   const focusNewRow = (region) => {
     const i = rowRegions.indexOf(region);
-    tbody.querySelector(`tr[data-row="${i}"] input[name="label"]`)?.focus();
+    tbody.querySelector(`tr[data-row="${i}"] textarea[name="label"]`)?.focus();
   };
   form.addEventListener("focusin", (e) => {
     const region = regionOfEvent(e);
