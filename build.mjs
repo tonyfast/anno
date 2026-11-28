@@ -19,6 +19,9 @@ await writeFile("dist/bookmarklet.js", code + "\n");
 await writeFile("dist/bookmarklet.txt", href + "\n");
 await writeFile(
   "dist/index.html",
-  template.replace("{{HREF}}", escapeAttr(href)).replace("{{SIZE}}", (href.length / 1024).toFixed(1)),
+  template
+    .replace("{{HREF}}", () => escapeAttr(href))
+    .replace("{{SIZE}}", (href.length / 1024).toFixed(1))
+    .replace("{{CODE}}", () => code.replace(/<\/script/gi, "<\\/script")),
 );
 console.log(`built dist/ (${href.length} chars)`);

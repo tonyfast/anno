@@ -8,7 +8,7 @@ A bookmarklet that adds a semantic layer over images, comics, and visualizations
 pixi run build      # writes dist/index.html (install page), dist/bookmarklet.js, dist/bookmarklet.txt
 ```
 
-Open `dist/index.html` and drag the **anno** link to your bookmarks bar.
+Open `dist/index.html`. Click **Start anno on this page** to try it on the demo SVG without installing, or drag the **anno** link to your bookmarks bar.
 
 ## Use
 
