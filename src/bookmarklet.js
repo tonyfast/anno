@@ -386,6 +386,7 @@
       input:focus, select:focus, textarea:focus { outline:2px solid #2a9d8f; border-color:transparent }
       textarea[name="label"] { width:110px; min-height:24px; resize:vertical; display:block }
       input[type="number"] { width:54px }
+      input[name="level"] { width:44px }
       .foot { display:flex; flex-wrap:wrap; gap:6px 12px; align-items:center; padding:6px 8px;
               position:sticky; bottom:0; background:#222; border-top:1px solid #333 }
       .views { display:flex; flex-wrap:wrap; gap:4px; align-items:center }
@@ -401,7 +402,7 @@
       [data-view="narrow"] td, [data-view="compact"] td { padding:0 }
       [data-view="narrow"] td.img, [data-view="compact"] td.img { order:0; color:#aaa }
       [data-view="narrow"] td.level, [data-view="compact"] td.level { order:1; text-align:left }
-      td.level::before { content:"L" }
+      td.level::before { content:"L"; margin-right:3px }
       [data-view="wide"] td.level::before { content:none }
       [data-view="narrow"] td.shp, [data-view="compact"] td.shp { order:2; display:flex; align-items:center; flex:1 1 auto; padding-left:0 !important }
       [data-view="narrow"] td.act, [data-view="compact"] td.act { order:3; margin-left:auto }
@@ -483,6 +484,7 @@
     rowRegions = [];
     const rows = [];
     layers.forEach((l, i) => {
+      let prevLevel = 0;
       const walk = (list, depth) => list.forEach((r) => {
         rowRegions.push(r);
         const tr = el("tr", { "aria-selected": String(r === selected) });
@@ -495,7 +497,14 @@
           return td;
         };
         cell(i + 1, "img");
-        cell(depth + 1, "level");
+        const levelInput = el("input", {
+          type: "number", name: "level", min: "1", max: String(prevLevel + 1), step: "1",
+          "aria-label": `Level of region ${rowRegions.length}. Changing it re-nests the region under the row above.`,
+          title: `Nesting level (1 to ${prevLevel + 1})`,
+        });
+        levelInput.value = String(depth + 1);
+        cell("", "level").appendChild(levelInput);
+        prevLevel = depth + 1;
         const shape = cell("", "shp");
         shape.style.paddingLeft = `${5 + depth * 10}px`;
         const dot = el("span", {}, { background: depthColor(depth) });
@@ -634,8 +643,23 @@
   // Show the clamped value once the user leaves a box field.
   form.addEventListener("change", (e) => {
     const region = regionOfEvent(e);
-    if (region && BOX_KEYS.includes(e.target.name)) e.target.value = String(+(region[e.target.name] * 100).toFixed(1));
+    if (!region) return;
+    if (BOX_KEYS.includes(e.target.name)) {
+      e.target.value = String(+(region[e.target.name] * 100).toFixed(1));
+    } else if (e.target.name === "level") {
+      const keepFocus = levelKey;
+      levelKey = false;
+      const level = Math.round(e.target.valueAsNumber);
+      if (Number.isFinite(level) && setLevel(region, level)) {
+        if (keepFocus) tbody.querySelector(`tr[data-row="${rowRegions.indexOf(region)}"] input[name="level"]`)?.focus();
+      } else {
+        const loc = locate(region);
+        e.target.value = String(loc ? loc.chain.length : 1);
+      }
+    }
   });
+  // Enter or arrow keys in the level field commit a change; keep focus there afterwards.
+  let levelKey = false;
 
   // Reordering: siblings only (their order is the stacking order on the image).
   const locate = (target) => {
@@ -655,6 +679,50 @@
       if (list) return { layer, list, chain };
     }
     return null;
+  };
+
+  // Re-nest `region` (with its children) to `level`, following the row above it in outline order.
+  // The region keeps its place on the image where it fits inside the new parent.
+  const setLevel = (region, level) => {
+    const loc = locate(region);
+    if (!loc) return false;
+    const flat = [];
+    const walk = (list, chain) => list.forEach((r) => {
+      const c = [...chain, r];
+      flat.push({ region: r, chain: c });
+      walk(r.children, c);
+    });
+    walk(loc.layer.root.children, []);
+    const i = flat.findIndex((f) => f.region === region);
+    const prev = flat[i - 1];
+    const target = Math.min(Math.max(level, 1), prev ? prev.chain.length + 1 : 1);
+    if (target === loc.chain.length) return false;
+
+    // Box in image fractions, then in the new parent's frame.
+    let box = { x: region.x, y: region.y, w: region.w, h: region.h };
+    for (const a of loc.chain.slice(0, -1).reverse()) {
+      box = { x: a.x + box.x * a.w, y: a.y + box.y * a.h, w: box.w * a.w, h: box.h * a.h };
+    }
+    const newChain = prev ? prev.chain.slice(0, target - 1) : [];
+    for (const a of newChain) {
+      box = { x: (box.x - a.x) / a.w, y: (box.y - a.y) / a.h, w: box.w / a.w, h: box.h / a.h };
+    }
+    const w = Math.min(Math.max(box.w, 0.001), 1);
+    const h = Math.min(Math.max(box.h, 0.001), 1);
+    Object.assign(region, {
+      w, h,
+      x: Math.min(Math.max(box.x, 0), 1 - w),
+      y: Math.min(Math.max(box.y, 0), 1 - h),
+    });
+
+    loc.list.splice(loc.list.indexOf(region), 1);
+    const parent = newChain[newChain.length - 1];
+    const siblings = parent ? parent.children : loc.layer.root.children;
+    const anchor = prev && prev.chain[target - 1];
+    siblings.splice(anchor ? siblings.indexOf(anchor) + 1 : 0, 0, region);
+    loc.layer.save();
+    loc.layer.render();
+    return true;
   };
 
   const moveTo = (region, index) => {
@@ -685,6 +753,7 @@
 
   form.addEventListener("keydown", (e) => {
     e.stopPropagation();
+    if (e.target.name === "level" && ["Enter", "ArrowUp", "ArrowDown"].includes(e.key)) levelKey = true;
     const isHandle = e.target.dataset?.rowAct === "reorder";
     if ((e.key !== "ArrowUp" && e.key !== "ArrowDown") || !(isHandle || e.altKey)) return;
     const region = regionOfEvent(e);
