@@ -35,10 +35,17 @@
     return px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h;
   };
 
+  // ARIA roles offered for a region. "group" is the default.
+  const ROLES = [
+    "group", "img", "figure", "region", "article", "note", "heading", "paragraph",
+    "caption", "list", "listitem", "term", "definition",
+  ];
+
   const normalize = (r) => {
     const num = (v, d) => (Number.isFinite(+v) ? Math.min(1, Math.max(0, +v)) : d);
     return {
       shape: r.shape === "circle" ? "circle" : "rect",
+      role: ROLES.includes(r.role) ? r.role : "group",
       x: num(r.x, 0), y: num(r.y, 0), w: Math.max(num(r.w, 1), 0.001), h: Math.max(num(r.h, 1), 0.001),
       label: typeof r.label === "string" ? r.label : "",
       children: Array.isArray(r.children) ? r.children.map(normalize) : [],
@@ -102,7 +109,7 @@
           {
             "data-anno-region": region.shape,
             "data-anno-level": depth + 1,
-            role: "group",
+            role: region.role || "group",
             "aria-label": region.label || `${region.shape} region`,
           },
           {
@@ -118,6 +125,7 @@
             pointerEvents: "none",
           },
         );
+        if (region.role === "heading") node.setAttribute("aria-level", String(Math.min(depth + 1, 6)));
         const label = el(
           "span",
           { "data-anno-label": "" },
@@ -231,7 +239,7 @@
       if (!drag) return;
       if (!drag.region) {
         if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < MIN_PX) return;
-        drag.region = { shape: tool, x: 0, y: 0, w: 0.001, h: 0.001, label: "", children: [] };
+        drag.region = { shape: tool, role: "group", x: 0, y: 0, w: 0.001, h: 0.001, label: "", children: [] };
         (drag.found ? drag.found.children : root.children).push(drag.region);
       }
       const cur = toLocal(e, drag.path);
@@ -313,7 +321,7 @@
 
   // Adds a default-sized region inside `parent`, or at the top level of `layer`.
   const addRegion = (layer, parent) => {
-    const region = { shape: tool, x: 0.25, y: 0.25, w: 0.5, h: 0.5, label: "", children: [] };
+    const region = { shape: tool, role: "group", x: 0.25, y: 0.25, w: 0.5, h: 0.5, label: "", children: [] };
     (parent ? parent.children : layer.root.children).push(region);
     layer.save();
     select(region);
@@ -322,6 +330,7 @@
 
   const strip = (r) => ({
     shape: r.shape,
+    role: r.role || "group",
     x: +r.x.toFixed(4), y: +r.y.toFixed(4), w: +r.w.toFixed(4), h: +r.h.toFixed(4),
     label: r.label,
     children: r.children.map(strip),
@@ -393,7 +402,8 @@
       [data-view="narrow"] td.box { order:5; flex:1 1 20%; min-width:0 }
       [data-view="narrow"] td.box::before { content:attr(data-label); display:block; font-size:10px; color:#999 }
       [data-view="narrow"] td.box input { width:100% }
-      [data-view="compact"] td.box { display:none }
+      [data-view="narrow"] td.rol { order:2; flex:0 1 auto }
+      [data-view="compact"] td.rol, [data-view="compact"] td.box { display:none }
       [data-view="narrow"] td.empty, [data-view="compact"] td.empty { flex:1 0 100% }
       .wrap[data-view="narrow"]:not(.sized), .wrap[data-view="compact"]:not(.sized) { width:min(360px, calc(100vw - 24px)) }
       tbody tr { cursor:pointer }
@@ -424,7 +434,7 @@
     <div class="panel">
       <form aria-label="Annotated regions" autocomplete="off">
         <table>
-          <thead><tr><th class="img">Img</th><th title="Nesting depth: 1 = top level">Level</th><th>Shape</th><th>Label</th>
+          <thead><tr><th class="img">Img</th><th title="Nesting depth: 1 = top level">Level</th><th>Shape</th><th title="ARIA role of the region">Role</th><th>Label</th>
             <th title="% of parent">X</th><th title="% of parent">Y</th><th title="% of parent">W</th><th title="% of parent">H</th><th></th></tr></thead>
           <tbody></tbody>
         </table>
@@ -435,7 +445,7 @@
             <button type="button" data-view="auto" aria-pressed="true" title="Switch between wide and narrow by toolbar width">Auto</button>
             <button type="button" data-view="wide" aria-pressed="false" title="Wide: full table">▤ Wide</button>
             <button type="button" data-view="narrow" aria-pressed="false" title="Narrow: a card per region">▥ Narrow</button>
-            <button type="button" data-view="compact" aria-pressed="false" title="Compact: labels only">▦ Compact</button>
+            <button type="button" data-view="compact" aria-pressed="false" title="Compact: shape and label only">▦ Compact</button>
           </div>
         </div>
       </form>
@@ -512,6 +522,15 @@
           dot,
           select,
         );
+        const roleCell = cell("", "rol");
+        const roleSelect = el("select", { name: "role", "aria-label": `Role of region ${rowRegions.length}` });
+        for (const v of ROLES) {
+          const o = el("option", { value: v });
+          o.textContent = v;
+          o.selected = (r.role || "group") === v;
+          roleSelect.appendChild(o);
+        }
+        roleCell.appendChild(roleSelect);
         const text = cell("", "lab");
         const input = el("textarea", {
           name: "label", rows: "1", placeholder: "label", "aria-label": `Label of region ${rowRegions.length}`,
@@ -541,7 +560,7 @@
     });
     if (!rows.length) {
       const tr = el("tr", {}, { cursor: "default" });
-      const td = el("td", { colspan: "9" });
+      const td = el("td", { colspan: "10" });
       td.className = "empty";
       td.textContent = "No regions yet. Drag on an image to draw one.";
       tr.appendChild(td);
@@ -586,6 +605,7 @@
     if (!l) return;
     if (e.target.name === "label") region.label = e.target.value.trim();
     else if (e.target.name === "shape") region.shape = e.target.value;
+    else if (e.target.name === "role") region.role = e.target.value;
     else if (BOX_KEYS.includes(e.target.name)) {
       const v = e.target.valueAsNumber / 100;
       if (!Number.isFinite(v)) return;
