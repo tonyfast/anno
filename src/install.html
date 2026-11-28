@@ -23,11 +23,14 @@
   <p>A semantic layer over images, comics, and visualizations. Draw nested rectangles and circles and label them.</p>
   <h2>Install</h2>
   <p><a class="bm" href="{{HREF}}">anno</a> <small>({{SIZE}} characters; it loads the script from this site)</small></p>
+  <p><a class="bm" href="{{READ_HREF}}" style="background:#457b9d">anno (reading)</a> <small>opens the annotations for reading, without the editing tools</small></p>
   <p>Drag the button above to your bookmarks bar, then click it on any page with images.</p>
   <details>
     <summary>Can't drag it?</summary>
     <p>Create a bookmark by hand and paste this as its URL:</p>
-    <p><input id="bm-code" readonly value="{{HREF}}" style="width:100%"> <button id="bm-copy" type="button">Copy</button></p>
+    <p><input id="bm-code" readonly value="{{HREF}}" style="width:100%" aria-label="anno bookmark URL"> <button id="bm-copy" type="button">Copy</button></p>
+    <p>And for the reading-mode bookmark:</p>
+    <p><input id="bm-read-code" readonly value="{{READ_HREF}}" style="width:100%" aria-label="anno reading mode bookmark URL"></p>
   </details>
   <p><small>The bookmark only loads <code>bookmarklet.js</code> from this site. A page whose security policy (CSP) blocks external scripts or <code>javascript:</code> links won't run it.</small></p>
   <ul>
@@ -36,6 +39,7 @@
     <li>The outline below the table lists the same regions as nested lists: edit labels, roles and levels, and indent or outdent items.</li>
     <li><b>⌖ Pick</b> attaches the overlay to any element, such as a container of many images, so regions can span them all.</li>
     <li>Drag the ✥ handle (or the edge, or Alt-drag) to move the current region; Alt+arrows jump to its parent, child and siblings.</li>
+    <li><b>👓 Read</b> switches to reading mode: the editing tools disappear, and you hover, tap or Tab to a shape to read its label and where it sits in the nesting. <b>☰ Contents</b> lists everything.</li>
     <li>Press Tab to step through the regions on the image; arrows move, Shift+arrows resize, Enter edits the label.</li>
     <li>Undo and redo with ↶ ↷ or Ctrl/Cmd+Z, or roll back to any earlier state from the History list.</li>
     <li>Tick several rows to change them together with the bar that appears under the table.</li>

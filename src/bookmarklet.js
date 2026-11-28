@@ -4,14 +4,32 @@
 (async () => {
   const KEY = "__anno__";
   if (window[KEY]) return window[KEY].toggle();
+  // Options a page can set on the <script> tag that loads this file (read synchronously, before any await).
+  const scriptEl = document.currentScript;
+  const scriptMode = scriptEl && scriptEl.getAttribute("data-anno-mode");
+  const scriptData = scriptEl && scriptEl.getAttribute("data-anno-src");
   // Claim the slot now: loading saved data is asynchronous, and a second click must not start a second copy.
-  window[KEY] = { toggle() {}, destroy() {}, export: () => ({}), forgetPage: async () => {} };
+  window[KEY] = { toggle() {}, setMode() {}, destroy() {}, export: () => ({}), forgetPage: async () => {} };
+
+  // Reading mode: no editing tools, just the annotations, for hover, touch, keyboard and screen readers.
+  let reading =
+    window.__anno_mode__ === "read" || scriptMode === "read" || document.documentElement.getAttribute("data-anno-mode") === "read";
+  let pinned = null;
 
   // Visible keyboard focus for regions (they sit in the page, outside the toolbar's shadow root).
   const focusStyle = document.createElement("style");
   focusStyle.textContent =
     "[data-anno-region]:focus{outline:none}" +
-    "[data-anno-region]:focus-visible{outline:3px solid #fff;outline-offset:-3px;box-shadow:0 0 0 2px #000}";
+    "[data-anno-region]:focus-visible{outline:3px solid #fff;outline-offset:-3px;box-shadow:0 0 0 2px #000}" +
+    // Reading mode: labels appear on hover, keyboard focus or tap (pin); the shape is lightly highlighted.
+    "[data-anno-reading] [data-anno-region]:hover>[data-anno-label]:not([data-empty])," +
+    "[data-anno-reading] [data-anno-region]:focus-within>[data-anno-label]:not([data-empty])," +
+    "[data-anno-reading] [data-anno-pinned]>[data-anno-label]:not([data-empty]){display:block!important}" +
+    "[data-anno-reading] [data-anno-region]:hover>[data-anno-shape]," +
+    "[data-anno-reading] [data-anno-region]:focus>[data-anno-shape]," +
+    "[data-anno-reading] [data-anno-pinned]>[data-anno-shape]{background:rgba(255,255,255,.22)!important}" +
+    // Forced-colors / high-contrast modes drop box-shadows, so draw outlines instead.
+    "@media (forced-colors:active){[data-anno-shape]{box-shadow:none!important;outline:2px solid CanvasText;outline-offset:-2px}}";
   document.head.appendChild(focusStyle);
 
   const MIN_PX = 8;
@@ -139,6 +157,16 @@
     };
   })();
   await storage.init();
+  // Annotations published for readers: window.__anno_data__, or the JSON file named by the script tag's data-anno-src.
+  let published = null;
+  try {
+    published = window.__anno_data__ || (scriptData ? await (await fetch(new URL(scriptData, document.baseURI), { credentials: "omit" })).json() : null);
+  } catch {}
+  const publishedImages = Array.isArray(published && published.images) ? published.images : [];
+  const publishedRegions = (ident) => {
+    const entry = publishedImages.find((i) => i && i.src === ident.id);
+    return entry ? entry.regions : null;
+  };
   const flushOnHide = () => storage.flush();
   addEventListener("pagehide", flushOnHide);
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") storage.flush(); });
@@ -361,7 +389,7 @@
       state.nodes.clear();
       const walk = (region, host, depth) => {
         const color = depthColor(depth);
-        const isCurrent = region === selected;
+        const isCurrent = !reading && region === selected;
         const node = el(
           "div",
           {
@@ -378,7 +406,7 @@
             width: pct(region.w),
             height: pct(region.h),
             boxSizing: "border-box",
-            pointerEvents: isCurrent ? "auto" : "none",
+            pointerEvents: reading || isCurrent ? "auto" : "none",
             // The current region is resizable with CSS `resize`; its size is read back into the model.
             ...(isCurrent
               ? {
@@ -412,6 +440,7 @@
           node.appendChild(handle);
         }
         markCurrent(node, isCurrent);
+        if (reading && region === pinned) node.setAttribute("data-anno-pinned", "");
         if (region.role === "heading") node.setAttribute("aria-level", String(Math.min(depth + 1, 6)));
         const label = el(
           "span",
@@ -435,6 +464,13 @@
           },
         );
         label.textContent = region.label || "";
+        if (!region.label) label.setAttribute("data-empty", "");
+        // Reading mode: the region's accessible name already carries the label, so hide the chip from
+        // assistive tech and from view until hover, focus or tap reveals it.
+        if (reading) {
+          label.setAttribute("aria-hidden", "true");
+          css(label, { display: "none" });
+        }
         node.appendChild(label);
         host.appendChild(node);
         state.nodes.set(region, node);
@@ -467,7 +503,10 @@
     const oldKeys = [storeKey(src)];
     if (src === ident.legacy || src === img.tagName.toLowerCase()) oldKeys.push(storeKey(ident.legacy));
     const saved = persist && load(JSON.stringify(storage.get("regions", src, oldKeys)));
-    root.children = saved || load(img.getAttribute("data-anno-regions")) || [];
+    const fromPublished = load(JSON.stringify(publishedRegions(ident) || null));
+    const fromAttr = load(img.getAttribute("data-anno-regions"));
+    // Readers see what was published first; editors see their own saved work first.
+    root.children = (reading ? fromPublished || saved : saved || fromPublished) || fromAttr || [];
     render();
 
     // Deepest region containing a point (in layer fractions).
@@ -517,7 +556,7 @@
 
     let drag = null;
     layer.addEventListener("pointerdown", (e) => {
-      if (!active || e.button !== 0 || e.target.closest("[contenteditable]")) return;
+      if (reading || !active || e.button !== 0 || e.target.closest("[contenteditable]")) return;
       const current = selected && state.nodes.get(selected);
       if (current) {
         const r = current.getBoundingClientRect();
@@ -612,9 +651,26 @@
     const refocus = (region) => state.nodes.get(region)?.focus({ preventScroll: true });
     layer.addEventListener("focusin", (e) => {
       const region = nodeRegion.get(e.target);
-      if (!region || region === selected) return;
+      if (!region) return;
+      if (reading) return showStatus(region, false);
+      if (region === selected) return;
       select(region);
       refocus(region);
+    });
+    // Reading mode: hover and tap/click show a region's path; click pins its label (tap on touch screens).
+    const regionAt = (e) => {
+      const node = e.target.closest && e.target.closest("[data-anno-region]");
+      return node ? nodeRegion.get(node) : null;
+    };
+    layer.addEventListener("pointerover", (e) => {
+      const region = reading && regionAt(e);
+      if (region) showStatus(region, false);
+    });
+    layer.addEventListener("click", (e) => {
+      const region = reading && regionAt(e);
+      if (!region) return;
+      togglePin(region);
+      showStatus(region, true);
     });
     layer.addEventListener("keydown", (e) => {
       const region = nodeRegion.get(e.target);
@@ -633,8 +689,20 @@
         e.preventDefault();
         e.stopPropagation();
         if (target) {
-          select(target);
-          refocus(target);
+          if (reading) state.nodes.get(target)?.focus();
+          else {
+            select(target);
+            refocus(target);
+          }
+        }
+        return;
+      }
+      if (reading) {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          e.stopPropagation();
+          togglePin(region);
+          showStatus(region, true);
         }
         return;
       }
@@ -661,7 +729,7 @@
     });
 
     layer.addEventListener("dblclick", (e) => {
-      if (!active) return;
+      if (!active || reading) return;
       const p = layerPoint(e);
       const found = hit(p.x, p.y);
       if (found) editLabel(state, found);
@@ -873,6 +941,7 @@
       <button data-act="redo" title="Redo (Ctrl/Cmd+Shift+Z)" aria-label="Redo" disabled>↷</button>
       <button data-act="delete" title="Delete selected region (Del)">🗑</button>
       <button data-act="copy" title="Copy annotations as JSON">Copy JSON</button>
+      <button data-act="read" title="Reading mode: hide the editing tools and just read the annotations">👓 Read</button>
       <button data-act="hide" title="Show/hide layers">👁</button>
       <button data-act="close" title="Remove anno">✕</button>
     </div>
@@ -1219,7 +1288,7 @@
   const stamp = (t) => new Date(t).toLocaleTimeString([], { hour12: false });
 
   const saveHistory = () => {
-    if (!layers.some((l) => l.persist)) return;
+    if (reading || !layers.some((l) => l.persist)) return;
     let entries = history.entries, index = history.index;
     // Only the localStorage fallback can run out of space; then drop the oldest half and retry.
     while (!storage.set("history", "", { index, entries }, historyKey)) {
@@ -1770,7 +1839,8 @@
     if (b.dataset.tool) {
       tool = b.dataset.tool;
       shadow.querySelectorAll("[data-tool]").forEach((t) => t.setAttribute("aria-pressed", String(t === b)));
-    } else if (b.dataset.act === "pick") togglePick();
+    } else if (b.dataset.act === "read") setReading(true);
+    else if (b.dataset.act === "pick") togglePick();
     else if (b.dataset.view) setView(b.dataset.view);
     else if (b.dataset.act === "undo") undo();
     else if (b.dataset.act === "redo") redo();
@@ -1921,6 +1991,10 @@
   });
 
   const onKey = (e) => {
+    if (reading) {
+      if (e.key === "Escape" && pinned) togglePin(pinned);
+      return;
+    }
     const t = e.composedPath()[0];
     const typing = t.isContentEditable || t.tagName === "TEXTAREA" || (t.tagName === "INPUT" && t.type !== "checkbox");
     // In text fields the browser's own undo handles typing, which then flows into the history.
@@ -1942,6 +2016,7 @@
     css(panel, { display: active ? "" : "none" });
     css(resizeHandle, { display: active ? "" : "none" });
     if (size) css(wrap, { height: active ? `${size.h}px` : "" });
+    syncReaderHide();
   };
 
   const destroy = () => {
@@ -1956,8 +2031,172 @@
     removeEventListener("pagehide", flushOnHide);
     storage.flush();
     focusStyle.remove();
+    readerHost.remove();
     host.remove();
     delete window[KEY];
+  };
+
+  // ---- Reading mode: a quiet interface for readers (no editing tools) ----
+  const readerHost = el("div", { "data-anno-reader": "" }, {
+    position: "fixed", left: "12px", bottom: "12px", zIndex: 2147483647, maxWidth: "calc(100vw - 24px)", display: "none",
+  });
+  const rshadow = readerHost.attachShadow({ mode: "open" });
+  rshadow.innerHTML = `
+    <style>
+      .reader { background:#222; color:#eee; border-radius:8px; font:13px/1.4 system-ui, sans-serif; box-shadow:0 2px 10px #0006; max-width:100% }
+      .rbar { display:flex; flex-wrap:wrap; gap:6px 8px; align-items:center; padding:6px 8px }
+      .rtitle { color:#aaa; font-weight:600 }
+      .rstatus { flex:1 1 220px; min-width:0 }
+      button { all:unset; cursor:pointer; padding:4px 9px; border-radius:5px; color:#eee; background:#444; white-space:nowrap }
+      button:hover { background:#555 }
+      button:focus-visible { outline:2px solid #2a9d8f }
+      button[aria-pressed="true"], button[aria-expanded="true"] { background:#2a9d8f; color:#fff }
+      .rlist { max-height:40vh; overflow:auto; padding:2px 8px 8px; border-top:1px solid #333 }
+      .rlist[hidden] { display:none }
+      .rlist ul { list-style:none; margin:0; padding:0 0 0 14px; border-left:2px solid #555 }
+      .rlist > ul, .rlist > .rt + ul { padding-left:0; border-left:none }
+      .rlist li button { background:none; padding:3px 6px; text-align:left; white-space:normal }
+      .rlist li button:hover { background:#333 }
+      .rlist small { color:#9ab; margin-left:6px }
+      .rt { color:#aaa; font-weight:600; margin:6px 0 2px }
+      .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap }
+    </style>
+    <div class="reader" role="region" aria-label="anno reading mode">
+      <div class="rbar">
+        <span class="rtitle">anno</span>
+        <span class="rstatus">Hover, tap or Tab to a shape to read its annotation.</span>
+        <button type="button" data-r="contents" aria-expanded="false" aria-controls="rlist">☰ Contents</button>
+        <button type="button" data-r="hide" aria-pressed="false" title="Hide the annotations to use the page underneath">Hide</button>
+        <button type="button" data-r="edit" title="Back to the editing tools">✎ Edit</button>
+        <button type="button" data-r="close" aria-label="Close anno" title="Close anno">✕</button>
+      </div>
+      <div class="rlist" id="rlist" hidden></div>
+      <div class="sr" role="status" aria-live="polite"></div>
+    </div>`;
+  document.documentElement.appendChild(readerHost);
+  const rstatus = rshadow.querySelector(".rstatus");
+  const rlive = rshadow.querySelector(".sr");
+  const rlist = rshadow.querySelector(".rlist");
+  const rhide = rshadow.querySelector('[data-r="hide"]');
+  const rcontents = rshadow.querySelector('[data-r="contents"]');
+  const HINT = "Hover, tap or Tab to a shape to read its annotation.";
+
+  const nameOf = (r) => r.label || `${r.shape} region`;
+  // "Illustration › Sun › Sunspot, note, level 3": where the region sits in the nesting.
+  const readText = (region) => {
+    const chain = locate(region)?.chain || [region];
+    const role = region.role && region.role !== "group" ? `, ${region.role}` : "";
+    return `${chain.map(nameOf).join(" › ")}${role}, level ${chain.length}`;
+  };
+  function showStatus(region, announce) {
+    const text = readText(region);
+    rstatus.textContent = text;
+    if (announce) rlive.textContent = text;
+  }
+  function togglePin(region) {
+    pinned = pinned === region ? null : region;
+    layers.forEach((l) => l.nodes.forEach((n, r) => n.toggleAttribute("data-anno-pinned", r === pinned)));
+  }
+  function syncReaderHide() {
+    rhide.setAttribute("aria-pressed", String(!active));
+    rhide.textContent = active ? "Hide" : "Show";
+  }
+
+  const listRegion = new WeakMap();
+  const buildReaderList = () => {
+    const build = (list) => {
+      const ul = el("ul");
+      for (const r of list) {
+        const li = el("li");
+        const b = el("button", { type: "button" });
+        b.textContent = nameOf(r);
+        if (r.role && r.role !== "group") {
+          const small = el("small");
+          small.textContent = r.role;
+          b.appendChild(small);
+        }
+        listRegion.set(b, r);
+        li.appendChild(b);
+        if (r.children.length) li.appendChild(build(r.children));
+        ul.appendChild(li);
+      }
+      return ul;
+    };
+    const parts = [];
+    layers.forEach((l, i) => {
+      if (!l.root.children.length) return;
+      if (layers.length > 1) {
+        const t = el("div", { class: "rt" });
+        t.textContent = `${l.inside ? "Container" : "Image"} ${i + 1}: ${l.name}`;
+        parts.push(t);
+      }
+      parts.push(build(l.root.children));
+    });
+    if (!parts.length) {
+      const none = el("p");
+      none.textContent = "No annotations to show on this page.";
+      parts.push(none);
+    }
+    rlist.replaceChildren(...parts);
+  };
+
+  // Jump to a region from the contents list: scroll to it, focus it and show its label.
+  const goTo = (region) => {
+    const layer = layers.find((l) => l.nodes.has(region));
+    const node = layer && layer.nodes.get(region);
+    if (!node) return;
+    if (!active) toggle();
+    const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    node.scrollIntoView({ block: "center", inline: "center", behavior: calm ? "auto" : "smooth" });
+    node.focus({ preventScroll: true });
+    if (pinned !== region) togglePin(region);
+    showStatus(region, true);
+  };
+
+  rshadow.addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    const region = listRegion.get(b);
+    if (region) return goTo(region);
+    if (b.dataset.r === "contents") {
+      const open = rlist.hidden;
+      rlist.hidden = !open;
+      b.setAttribute("aria-expanded", String(open));
+    } else if (b.dataset.r === "hide") toggle();
+    else if (b.dataset.r === "edit") setReading(false);
+    else if (b.dataset.r === "close") destroy();
+  });
+  rshadow.addEventListener("keydown", (e) => {
+    e.stopPropagation();
+    if (e.key === "Escape" && !rlist.hidden) {
+      rlist.hidden = true;
+      rcontents.setAttribute("aria-expanded", "false");
+      rcontents.focus();
+    }
+  });
+
+  // Switch the page between the editing tools and the reading interface.
+  const applyMode = () => {
+    css(host, { display: reading ? "none" : "" });
+    css(readerHost, { display: reading ? "" : "none" });
+    layers.forEach((l) => {
+      css(l.layer, { pointerEvents: reading ? "none" : "auto", touchAction: reading ? "auto" : "none" });
+      l.layer.toggleAttribute("data-anno-reading", reading);
+    });
+    if (reading) {
+      rstatus.textContent = HINT;
+      buildReaderList();
+    }
+    syncReaderHide();
+  };
+  const setReading = (on) => {
+    if (on === reading) return;
+    reading = on;
+    selected = null;
+    pinned = null;
+    stopPick();
+    applyMode();
+    layers.forEach((l) => l.render());
   };
 
   // ---- Attaching to any container ----
@@ -2110,15 +2349,29 @@
       if (node && !node.closest("[data-anno-layer], [data-anno-toolbar]") && !layers.some((l) => l.img === node)) attach(node, true);
     } catch {}
   }
+  // Containers named in published annotations ("container:<css path>") are attached too.
+  for (const entry of publishedImages) {
+    const path = entry && typeof entry.src === "string" && entry.src.startsWith("container:") ? entry.src.slice(10) : null;
+    if (!path) continue;
+    try {
+      const node = document.querySelector(path);
+      if (node && !node.closest("[data-anno-layer], [data-anno-toolbar]") && !layers.some((l) => l.img === node)) attach(node, false);
+    } catch {}
+  }
   onChange();
   if (loadHistory()) updateHistoryUI();
   else record(true);
-  if (!layers.length) startPick();
+  applyMode();
+  if (!layers.length && !reading) startPick();
   // Forget everything saved for this page: regions, history and picked containers.
   const forgetPage = async () => {
     const legacy = [historyKey, pickedKey, ...layers.map((l) => storeKey(l.src))];
     await storage.clearPage(legacy);
   };
 
-  window[KEY] = { toggle, destroy, export: exportAll, forgetPage, storage: storage.mode };
+  window[KEY] = {
+    toggle, destroy, export: exportAll, forgetPage, storage: storage.mode,
+    setMode: (mode) => setReading(mode === "read"),
+    get mode() { return reading ? "read" : "edit"; },
+  };
 })();

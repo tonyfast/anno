@@ -7,12 +7,35 @@ A bookmarklet that adds a semantic layer over images, comics, and visualizations
 ## Build
 
 ```sh
-pixi run build      # writes dist/index.html (install page), dist/bookmarklet.js (the script), dist/loader.txt (the bookmark)
+pixi run build      # writes dist/index.html (install page), dist/bookmarklet.js (the script), dist/loader.txt and loader-read.txt (the bookmarks)
 ```
 
 The script is far too long to be a `javascript:` bookmark, so the bookmark is a ~400-character **loader** that adds `<script src="https://tonyfast.github.io/anno/bookmarklet.js">` to the page (and just toggles the overlay if it is already running). To host it somewhere else, set `ANNO_BASE`, e.g. `ANNO_BASE=http://localhost:8000/ pixi run build`. Open `dist/index.html` (or the live site) and drag the **anno** link to your bookmarks bar; "Can't drag it?" has the URL to paste into a hand-made bookmark.
 
 A page whose Content Security Policy blocks external scripts or `javascript:` URLs won't run it. For those, a browser extension or userscript would be the way to go.
+
+## Reading mode
+
+Reading mode shows the annotations without any editing tools, so people can read them the way that suits their device:
+
+- **Start it** with the **anno (reading)** bookmark, the **👓 Read** button in the toolbar, `window.__anno__.setMode("read")`, or by loading the script with `data-anno-mode="read"` (or `<html data-anno-mode="read">`). **✎ Edit** in the reader bar switches back.
+- **Mouse:** hover a shape to see its label (and its parents' labels) and a light highlight. **Touch:** tap a shape to pin its label; tap again to unpin. **Keyboard:** Tab through the shapes in outline order; the focused shape shows its label, **Alt+arrows** jump to its parent, child and siblings, **Enter** or **Space** pins, **Esc** unpins. Nothing can be drawn, moved or deleted, and nothing is saved.
+- **Screen readers:** every shape keeps its ARIA role and name, nested in the page's accessibility tree. The reader bar shows the path of the shape you are on ("Scene › The sun › Core, note, level 3") and announces it when you pin one. **☰ Contents** lists all annotations as a nested list; choosing one scrolls to it, focuses it and shows its label.
+- **Display settings:** outlines switch to real outlines in forced-colors / high-contrast modes, and scrolling respects the reduced-motion setting. **Hide** shows the page underneath without the annotations.
+
+### Publishing annotations for readers
+
+Annotations you draw are saved in your own browser, so to let other people read them, publish them:
+
+1. In edit mode, click **Copy JSON** and save it as, say, `annotations.json` next to your page.
+2. Load the script from your page (host `bookmarklet.js` yourself, or use the one on this project's site) with the data and mode on the tag:
+
+```html
+<script src="https://tonyfast.github.io/anno/bookmarklet.js"
+        data-anno-mode="read" data-anno-src="annotations.json"></script>
+```
+
+Entries are matched to the page's images by their `src` (containers by `container:<css path>`, which are attached automatically). `window.__anno_data__ = {...}` works instead of `data-anno-src`. A reader's own saved annotations only show if nothing was published for that element.
 
 ## Use
 
