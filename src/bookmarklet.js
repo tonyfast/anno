@@ -370,7 +370,9 @@
       textarea[name="label"] { width:110px; min-height:24px; resize:vertical; display:block }
       input[type="number"] { width:54px }
       .foot { display:flex; flex-wrap:wrap; gap:6px 12px; align-items:center; margin:4px 8px 6px }
-      .foot label { color:#aaa; display:flex; gap:6px; align-items:center }
+      .views { display:flex; flex-wrap:wrap; gap:4px; align-items:center }
+      .views > span { color:#aaa; padding:0 2px }
+      .foot button { white-space:nowrap }
 
       /* Narrow and compact views reflow each table row into a small card. */
       [data-view="narrow"] thead, [data-view="compact"] thead { display:none }
@@ -427,14 +429,13 @@
         </table>
         <div class="foot">
           <button type="button" data-row-act="add-root" title="Add a region">+ Add region</button>
-          <label>View
-            <select name="view" aria-label="Table view">
-              <option value="auto">Auto</option>
-              <option value="wide">Wide (table)</option>
-              <option value="narrow">Narrow (cards)</option>
-              <option value="compact">Compact (labels only)</option>
-            </select>
-          </label>
+          <div class="views" role="group" aria-label="Table view">
+            <span>View</span>
+            <button type="button" data-view="auto" aria-pressed="true" title="Switch between wide and narrow by toolbar width">Auto</button>
+            <button type="button" data-view="wide" aria-pressed="false" title="Wide: full table">▤ Wide</button>
+            <button type="button" data-view="narrow" aria-pressed="false" title="Narrow: a card per region">▥ Narrow</button>
+            <button type="button" data-view="compact" aria-pressed="false" title="Compact: labels only">▦ Compact</button>
+          </div>
         </div>
       </form>
     </div>
@@ -705,7 +706,8 @@
     if (b.dataset.tool) {
       tool = b.dataset.tool;
       shadow.querySelectorAll("[data-tool]").forEach((t) => t.setAttribute("aria-pressed", String(t === b)));
-    } else if (b.dataset.act === "delete") removeSelected();
+    } else if (b.dataset.view) setView(b.dataset.view);
+    else if (b.dataset.act === "delete") removeSelected();
     else if (b.dataset.act === "copy") {
       const json = JSON.stringify(exportAll(), null, 2);
       Promise.resolve()
@@ -747,19 +749,19 @@
     const saved = localStorage.getItem(VIEW_KEY);
     if (["auto", "wide", "narrow", "compact"].includes(saved)) view = saved;
   } catch {}
-  const viewSelect = shadow.querySelector('select[name="view"]');
-  viewSelect.value = view;
+  const viewButtons = [...shadow.querySelectorAll("[data-view]")];
   const updateView = () => {
+    viewButtons.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.view === view)));
     const width = size ? size.w : innerWidth - 24;
     const resolved = view === "auto" ? (width >= WIDE_MIN ? "wide" : "narrow") : view;
     wrap.dataset.view = resolved;
     panel.dataset.view = resolved;
   };
-  viewSelect.addEventListener("change", () => {
-    view = viewSelect.value;
+  const setView = (next) => {
+    view = next;
     try { localStorage.setItem(VIEW_KEY, view); } catch {}
     updateView();
-  });
+  };
   const applySize = (w, h) => {
     const r = host.getBoundingClientRect();
     const maxW = innerWidth - 24;
