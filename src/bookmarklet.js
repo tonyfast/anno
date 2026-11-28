@@ -14,6 +14,7 @@
   let active = true;
   let selected = null;
   const layers = [];
+  let onChange = () => {};
 
   const css = (node, styles) => Object.assign(node.style, styles);
   const el = (tag, attrs = {}, styles = {}) => {
@@ -132,6 +133,7 @@
         region.children.forEach((c) => walk(c, node, depth + 1));
       };
       root.children.forEach((r) => walk(r, layer, 0));
+      onChange();
     };
     state.render = render;
 
@@ -310,7 +312,18 @@
       button { all:unset; cursor:pointer; padding:4px 8px; border-radius:5px; color:#eee; background:#444 }
       button:hover { background:#555 }
       button[aria-pressed="true"] { background:#2a9d8f; color:#fff }
-      span { color:#aaa; padding:0 4px }
+      .bar > span { color:#aaa; padding:0 4px }
+      .panel { margin-top:6px; max-height:40vh; overflow:auto; background:#222; color:#ddd;
+               border-radius:8px; font:12px system-ui, sans-serif; box-shadow:0 2px 10px #0006 }
+      table { border-collapse:collapse; width:100% }
+      th, td { text-align:left; padding:3px 8px; white-space:nowrap }
+      th { position:sticky; top:0; background:#333; color:#aaa; font-weight:600 }
+      td.text { white-space:pre-wrap; min-width:80px; max-width:220px }
+      tbody tr { cursor:pointer }
+      tbody tr:hover { background:#333 }
+      tbody tr[aria-selected="true"] { background:#2a9d8f55 }
+      .dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:6px }
+      .empty { color:#999; cursor:default }
     </style>
     <div class="bar" role="toolbar" aria-label="anno">
       <span>anno</span>
@@ -320,7 +333,61 @@
       <button data-act="copy" title="Copy annotations as JSON">Copy JSON</button>
       <button data-act="hide" title="Show/hide layers">👁</button>
       <button data-act="close" title="Remove anno">✕</button>
+    </div>
+    <div class="panel">
+      <table aria-label="Annotated regions">
+        <thead><tr><th>Img</th><th>Shape</th><th>Text</th><th>Box (% of parent)</th></tr></thead>
+        <tbody></tbody>
+      </table>
     </div>`;
+  const panel = shadow.querySelector(".panel");
+  const tbody = shadow.querySelector("tbody");
+  let rowRegions = [];
+
+  onChange = () => {
+    rowRegions = [];
+    const rows = [];
+    layers.forEach((l, i) => {
+      const walk = (list, depth) => list.forEach((r) => {
+        rowRegions.push(r);
+        const tr = el("tr", { "aria-selected": String(r === selected) });
+        tr.dataset.row = rowRegions.length - 1;
+        const cell = (text, cls) => {
+          const td = el("td");
+          if (cls) td.className = cls;
+          td.textContent = text;
+          tr.appendChild(td);
+          return td;
+        };
+        cell(i + 1);
+        const shape = cell("");
+        shape.style.paddingLeft = `${8 + depth * 14}px`;
+        const dot = el("span", {}, { background: depthColor(depth) });
+        dot.className = "dot";
+        shape.append(dot, r.shape === "circle" ? "circle" : "rect");
+        cell(r.label || "—", "text");
+        const n = (v) => Math.round(v * 100);
+        cell(`${n(r.x)}, ${n(r.y)}, ${n(r.w)}×${n(r.h)}`);
+        rows.push(tr);
+        walk(r.children, depth + 1);
+      });
+      walk(l.root.children, 0);
+    });
+    if (!rows.length) {
+      const tr = el("tr", {}, { cursor: "default" });
+      const td = el("td", { colspan: "4" });
+      td.className = "empty";
+      td.textContent = "No regions yet. Drag on an image to draw one.";
+      tr.appendChild(td);
+      rows.push(tr);
+    }
+    tbody.replaceChildren(...rows);
+  };
+
+  tbody.addEventListener("click", (e) => {
+    const tr = e.target.closest("tr[data-row]");
+    if (tr) select(rowRegions[+tr.dataset.row]);
+  });
   shadow.addEventListener("click", (e) => {
     const b = e.target.closest("button");
     if (!b) return;
@@ -350,6 +417,7 @@
   const toggle = () => {
     active = !active;
     layers.forEach((l) => css(l.layer, { display: active ? "" : "none" }));
+    css(panel, { display: active ? "" : "none" });
   };
 
   const destroy = () => {
@@ -368,6 +436,7 @@
     return r.width >= MIN_IMG && r.height >= MIN_IMG && !n.closest("[data-anno-layer], [data-anno-toolbar]");
   });
   targets.forEach((img) => layers.push(createLayer(img)));
+  onChange();
   if (!targets.length) alert("anno: no images found on this page.");
 
   window[KEY] = { toggle, destroy, export: exportAll };

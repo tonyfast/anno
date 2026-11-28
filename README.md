@@ -8,13 +8,14 @@ A bookmarklet that adds a semantic layer over images, comics, and visualizations
 pixi run build      # writes dist/index.html (install page), dist/bookmarklet.js, dist/bookmarklet.txt
 ```
 
-Open `dist/index.html`. Click **Start anno on this page** to try it on the demo SVG without installing, or drag the **anno** link to your bookmarks bar.
+Open `dist/index.html`. The page starts anno on an example SVG without installing, or drag the **anno** link to your bookmarks bar.
 
 ## Use
 
 - Drag on an image to draw a region. Drawing inside a region nests the new one.
 - Type a label and press Enter. Double-click a region to relabel it.
 - Click a region to select it; Delete removes it.
+- A table beside the toolbar lists every shape, its text and its box. Click a row to select the region.
 - **Copy JSON** exports nested regions as fractions (0–1) of their parent.
 - Annotations are saved in `localStorage` per page and image.
 

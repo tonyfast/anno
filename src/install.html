@@ -13,24 +13,24 @@
 </head>
 <body>
   <h1>anno</h1>
+  <svg id="demo" width="320" height="200" viewBox="0 0 320 200" role="img" aria-label="demo">
+    <rect width="320" height="200" fill="#eef"/><circle cx="160" cy="100" r="60" fill="#fc8"/>
+    <rect x="20" y="20" width="60" height="40" fill="#9cf"/>
+  </svg>
+  <p><button id="try" type="button">Start anno</button> <small>Running on the example above, no install needed. Drag on it to draw.</small></p>
   <p>A semantic layer over images, comics, and visualizations. Draw nested rectangles and circles and label them.</p>
+  <h2>Install</h2>
   <p><a class="bm" href="{{HREF}}">anno</a> <small>({{SIZE}} KB)</small></p>
   <p>Drag the button above to your bookmarks bar, then click it on any page with images.</p>
   <ul>
     <li>Drag on an image to draw a region; drawing inside a region nests it.</li>
     <li>Type a label and press Enter. Double-click a region to relabel it.</li>
-    <li>Click a region to select it; Delete removes it.</li>
-    <li><b>Copy JSON</b> exports the nested annotations. Work is also kept in localStorage per page.</li>
+    <li>Click a region (or its table row) to select it; Delete removes it.</li>
+    <li>The table lists every shape and its text. <b>Copy JSON</b> exports the nested annotations. Work is also kept in localStorage per page.</li>
   </ul>
-  <h2>Try it here</h2>
-  <p><button id="try" type="button">Start anno on this page</button> <small>No install needed; runs the same code as the bookmarklet.</small></p>
-  <svg width="320" height="200" viewBox="0 0 320 200" role="img" aria-label="demo">
-    <rect width="320" height="200" fill="#eef"/><circle cx="160" cy="100" r="60" fill="#fc8"/>
-    <rect x="20" y="20" width="60" height="40" fill="#9cf"/>
-  </svg>
   <script id="anno-src" type="text/plain">{{CODE}}</script>
   <script>
-    document.getElementById("try").addEventListener("click", () => {
+    const start = () => {
       const code = document.getElementById("anno-src").textContent;
       if (!code.startsWith("{{")) return (0, eval)(code);
       // Opened from src/ without building: load the built script instead.
@@ -38,7 +38,9 @@
       s.src = "../dist/bookmarklet.js";
       s.onerror = () => alert("Run `pixi run build` first.");
       document.head.appendChild(s);
-    });
+    };
+    document.getElementById("try").addEventListener("click", start);
+    start();
   </script>
 </body>
 </html>
