@@ -49,6 +49,18 @@
     ["Other", ["status", "tooltip"]],
   ];
   const ROLES = ROLE_GROUPS.flatMap(([, roles]) => roles);
+  const fillRoleSelect = (select, value) => {
+    for (const [name, roles] of ROLE_GROUPS) {
+      const optgroup = el("optgroup", { label: name });
+      for (const v of roles) {
+        const o = el("option", { value: v });
+        o.textContent = v;
+        o.selected = value === v;
+        optgroup.appendChild(o);
+      }
+      select.appendChild(optgroup);
+    }
+  };
   const roleOptions = () =>
     ROLE_GROUPS.map(([name, roles]) =>
       `<optgroup label="${name}">${roles.map((r) => `<option value="${r}">${r}</option>`).join("")}</optgroup>`).join("");
@@ -403,6 +415,20 @@
       textarea[name="label"] { width:110px; min-height:24px; resize:vertical; display:block }
       input[type="number"] { width:54px }
       input[name="level"] { width:44px }
+      .outline-wrap { padding:6px 8px 10px; border-top:1px solid #333 }
+      .outline-wrap summary { cursor:pointer; color:#fff; font-weight:600 }
+      .outline-wrap summary small { color:#999; font-weight:400; margin-left:6px }
+      .outline ul { list-style:none; margin:2px 0 0 6px; padding:0 0 0 10px; border-left:2px solid #555 }
+      .outline > ul, .outline > div > ul { margin-left:0; padding-left:0; border-left:none }
+      .outline .item { display:flex; flex-wrap:wrap; gap:4px; align-items:center; padding:2px 3px; border-radius:5px }
+      .outline .item[aria-current="true"] { background:#2a9d8f33 }
+      .outline textarea { flex:1 1 130px; min-width:90px; field-sizing:content; resize:none; min-height:24px }
+      .outline select { max-width:104px }
+      .outline input[type="number"] { width:44px }
+      .outline .item button { padding:1px 6px }
+      .outline button[disabled] { opacity:.3; cursor:default }
+      .outline .img-title { color:#aaa; margin:6px 0 2px; font-weight:600 }
+      .outline .none { color:#999; margin:4px 0 }
       .bulk { display:flex; flex-wrap:wrap; gap:6px 8px; align-items:flex-end; padding-bottom:6px; margin-bottom:6px;
               border-bottom:1px solid #333 }
       .bulk[hidden] { display:none }
@@ -510,12 +536,17 @@
           </div>
         </div>
       </form>
+      <details class="outline-wrap" open>
+        <summary>Outline <small>Enter adds a sibling; Alt+arrows move and indent</small></summary>
+        <div class="outline"></div>
+      </details>
     </div>
     <span class="resize" role="button" tabindex="0" aria-label="Resize anno toolbar. Drag, or use arrow keys (Shift for larger steps). Double-click or press Enter to reset." title="Drag to resize (double-click to reset)">◢</span>
     </div>`;
   const panel = shadow.querySelector(".panel");
   const form = shadow.querySelector("form");
   const tbody = shadow.querySelector("tbody");
+  const outlineEl = shadow.querySelector(".outline");
   let rowRegions = [];
   // While the user types in the table, update layers without rebuilding it (keeps focus).
   let fromTable = false;
@@ -550,11 +581,189 @@
   };
   const layerOf = (region) => layers.find((l) => l.nodes.has(region));
 
+  // ---- Outline: the regions as editable nested lists (label, role, level, move, indent) ----
+  const itemRegion = new WeakMap();
+  const itemOf = new Map();
+  const OUTLINE_ACTIONS = [
+    ["outdent", "←", "Outdent (Alt+Left)"],
+    ["indent", "→", "Indent under the item above (Alt+Right)"],
+    ["up", "▲", "Move up (Alt+Up)"],
+    ["down", "▼", "Move down (Alt+Down)"],
+    ["add-child", "+", "Add a nested region"],
+    ["remove", "✕", "Remove region and its children"],
+  ];
+
+  const buildOutline = () => {
+    itemOf.clear();
+    const build = (list, depth) => {
+      const ul = el("ul");
+      if (depth) ul.style.borderLeftColor = depthColor(depth - 1);
+      list.forEach((r, i) => {
+        const li = el("li");
+        const item = el("div", { class: "item" });
+        markCurrent(item, r === selected);
+        itemRegion.set(item, r);
+        itemOf.set(r, item);
+        const maxLevel = MAX_LEVEL - heightOf(r) + 1;
+
+        const label = el("textarea", {
+          name: "o-label", rows: "1", placeholder: "label", "aria-label": `Label, level ${depth + 1}`,
+        });
+        label.value = r.label || "";
+        const role = el("select", { name: "o-role", "aria-label": "Role" });
+        fillRoleSelect(role, r.role || "group");
+        const level = el("input", {
+          type: "number", name: "o-level", min: "1", max: String(maxLevel), step: "1",
+          "aria-label": "Level", title: `Nesting level (1 to ${maxLevel})`,
+        });
+        level.value = String(depth + 1);
+        item.append(label, role, level);
+
+        const disabled = {
+          outdent: depth === 0,
+          indent: i === 0 || depth + 1 >= maxLevel,
+          up: i === 0,
+          down: i === list.length - 1,
+          "add-child": depth + 1 >= MAX_LEVEL,
+          remove: false,
+        };
+        for (const [act, text, title] of OUTLINE_ACTIONS) {
+          const b = el("button", { type: "button", "data-o-act": act, title, "aria-label": title.replace(/ \(.*\)$/, "") });
+          b.textContent = text;
+          b.disabled = disabled[act];
+          item.appendChild(b);
+        }
+        li.appendChild(item);
+        if (r.children.length) li.appendChild(build(r.children, depth + 1));
+        ul.appendChild(li);
+      });
+      return ul;
+    };
+
+    const parts = [];
+    layers.forEach((l, i) => {
+      if (layers.length > 1) {
+        const title = el("div", { class: "img-title" });
+        title.textContent = `Image ${i + 1}`;
+        parts.push(title);
+      }
+      if (l.root.children.length) parts.push(build(l.root.children, 0));
+    });
+    if (!parts.some((n) => n.tagName === "UL")) {
+      const none = el("div", { class: "none" });
+      none.textContent = "No regions yet.";
+      parts.push(none);
+    }
+    const add = el("button", { type: "button", "data-o-act": "add-root", title: "Add a top-level region" });
+    add.textContent = "+ Add region";
+    parts.push(add);
+    outlineEl.replaceChildren(...parts);
+  };
+
+  // Keep the matching fields in the table row and the outline item equal without rebuilding either.
+  const syncFields = (region, source) => {
+    const values = { label: region.label || "", role: region.role || "group", shape: region.shape };
+    const tr = tbody.querySelector(`tr[data-row="${rowRegions.indexOf(region)}"]`);
+    const item = itemOf.get(region);
+    for (const [name, value] of Object.entries(values)) {
+      for (const ctl of [tr?.querySelector(`[name="${name}"]`), item?.querySelector(`[name="o-${name}"]`)]) {
+        if (ctl && ctl !== source && ctl.value !== value) ctl.value = value;
+      }
+    }
+  };
+
+  const regionOfItem = (e) => itemRegion.get(e.target.closest?.(".item"));
+  const focusItem = (region, selector) => {
+    const item = itemOf.get(region);
+    (item?.querySelector(`${selector}:not([disabled])`) || item?.querySelector("textarea"))?.focus();
+  };
+
+  const addSiblingAfter = (region) => {
+    const loc = locate(region);
+    if (!loc) return;
+    const sibling = { shape: tool, role: "group", x: 0.25, y: 0.25, w: 0.5, h: 0.5, label: "", children: [] };
+    loc.list.splice(loc.list.indexOf(region) + 1, 0, sibling);
+    loc.layer.save();
+    select(sibling);
+    focusItem(sibling, "textarea");
+  };
+
+  const outlineAct = (region, act, fromKeyboard) => {
+    const loc = locate(region);
+    if (!loc) return;
+    const level = loc.chain.length;
+    const index = loc.list.indexOf(region);
+    // Keyboard shortcuts keep focus in the label; buttons keep it on themselves.
+    const back = fromKeyboard ? "textarea" : `[data-o-act="${act}"]`;
+    if (act === "indent" && index > 0 && setLevel(region, level + 1)) focusItem(region, back);
+    else if (act === "outdent" && level > 1 && setLevel(region, level - 1)) focusItem(region, back);
+    else if (act === "up" && moveTo(region, index - 1)) focusItem(region, back);
+    else if (act === "down" && moveTo(region, index + 1)) focusItem(region, back);
+    else if (act === "add-child" && level < MAX_LEVEL) focusItem(addRegion(loc.layer, region), "textarea");
+    else if (act === "remove") removeRegion(region);
+  };
+
+  let outlineLevelKey = false;
+  outlineEl.addEventListener("input", (e) => {
+    const region = regionOfItem(e);
+    const l = region && layerOf(region);
+    if (!l) return;
+    if (e.target.name === "o-label") region.label = e.target.value.trim();
+    else if (e.target.name === "o-role") region.role = e.target.value;
+    else return;
+    fromTableDo(() => l.render());
+    l.save();
+    syncFields(region, e.target);
+  });
+  outlineEl.addEventListener("change", (e) => {
+    const region = regionOfItem(e);
+    if (!region || e.target.name !== "o-level") return;
+    const keep = outlineLevelKey;
+    outlineLevelKey = false;
+    const level = Math.round(e.target.valueAsNumber);
+    if (Number.isFinite(level) && setLevel(region, level)) {
+      if (keep) focusItem(region, 'input[name="o-level"]');
+    } else {
+      e.target.value = String(locate(region)?.chain.length ?? 1);
+    }
+  });
+  outlineEl.addEventListener("focusin", (e) => {
+    const region = regionOfItem(e);
+    if (region && region !== selected && e.target.matches?.("input, select, textarea")) fromTableDo(() => select(region));
+  });
+  outlineEl.addEventListener("click", (e) => {
+    const b = e.target.closest?.("[data-o-act]");
+    if (!b) return;
+    if (b.dataset.oAct === "add-root") {
+      const layer = (selected && layerOf(selected)) || layers[0];
+      if (layer) focusItem(addRegion(layer, null), "textarea");
+      return;
+    }
+    const region = regionOfItem(e);
+    if (region) outlineAct(region, b.dataset.oAct, false);
+  });
+  outlineEl.addEventListener("keydown", (e) => {
+    e.stopPropagation();
+    const region = regionOfItem(e);
+    if (!region) return;
+    if (e.target.name === "o-label" && e.key === "Enter" && !e.shiftKey && !e.altKey && !e.isComposing) {
+      e.preventDefault();
+      return addSiblingAfter(region);
+    }
+    const act = e.altKey && { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "outdent", ArrowRight: "indent" }[e.key];
+    if (act) {
+      e.preventDefault();
+      return outlineAct(region, act, true);
+    }
+    if (e.target.name === "o-level" && ["Enter", "ArrowUp", "ArrowDown"].includes(e.key)) outlineLevelKey = true;
+  });
+
   onChange = () => {
     if (fromTable) {
       for (const tr of tbody.rows) {
         if (tr.dataset.row) markCurrent(tr, rowRegions[+tr.dataset.row] === selected);
       }
+      outlineEl.querySelectorAll(".item").forEach((item) => markCurrent(item, itemRegion.get(item) === selected));
       return;
     }
     rowRegions = [];
@@ -622,16 +831,7 @@
         );
         const roleCell = cell("", "rol");
         const roleSelect = el("select", { name: "role", "aria-label": `Role of region ${rowRegions.length}` });
-        for (const [name, roles] of ROLE_GROUPS) {
-          const optgroup = el("optgroup", { label: name });
-          for (const v of roles) {
-            const o = el("option", { value: v });
-            o.textContent = v;
-            o.selected = (r.role || "group") === v;
-            optgroup.appendChild(o);
-          }
-          roleSelect.appendChild(optgroup);
-        }
+        fillRoleSelect(roleSelect, r.role || "group");
         roleCell.appendChild(roleSelect);
         const text = cell("", "lab");
         const input = el("textarea", {
@@ -676,6 +876,7 @@
     panel.classList.toggle("single", layers.length < 2);
     for (const r of [...picked]) if (!rowRegions.includes(r)) picked.delete(r);
     updateBulk();
+    buildOutline();
   };
 
   const regionOfEvent = (e) => {
@@ -801,6 +1002,7 @@
     }
     fromTableDo(() => l.render());
     l.save();
+    syncFields(region, e.target);
   });
   // Show the clamped value once the user leaves a box field.
   form.addEventListener("change", (e) => {
