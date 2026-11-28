@@ -7,10 +7,12 @@ A bookmarklet that adds a semantic layer over images, comics, and visualizations
 ## Build
 
 ```sh
-pixi run build      # writes dist/index.html (install page), dist/bookmarklet.js, dist/bookmarklet.txt
+pixi run build      # writes dist/index.html (install page), dist/bookmarklet.js (the script), dist/loader.txt (the bookmark)
 ```
 
-Open `dist/index.html`. The page starts anno on an example SVG without installing, or drag the **anno** link to your bookmarks bar.
+The script is far too long to be a `javascript:` bookmark, so the bookmark is a ~400-character **loader** that adds `<script src="https://tonyfast.github.io/anno/bookmarklet.js">` to the page (and just toggles the overlay if it is already running). To host it somewhere else, set `ANNO_BASE`, e.g. `ANNO_BASE=http://localhost:8000/ pixi run build`. Open `dist/index.html` (or the live site) and drag the **anno** link to your bookmarks bar; "Can't drag it?" has the URL to paste into a hand-made bookmark.
+
+A page whose Content Security Policy blocks external scripts or `javascript:` URLs won't run it. For those, a browser extension or userscript would be the way to go.
 
 ## Use
 
@@ -42,7 +44,7 @@ Open `dist/index.html`. The page starts anno on an example SVG without installin
 
 - `src/bookmarklet.js`: the bookmarklet source
 - `src/install.html`: install page template
-- `build.mjs`: minifies with esbuild and writes `dist/`
+- `build.mjs`: minifies with esbuild, builds the loader bookmark and writes `dist/`
 
 ## Deploy
 

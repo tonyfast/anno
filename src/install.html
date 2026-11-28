@@ -22,8 +22,14 @@
   <p><button id="try" type="button">Start anno</button> <button id="reset" type="button">Reset example</button> <small>Running on the example above, no install needed. Your changes are saved in this browser (IndexedDB) and survive a reload.</small></p>
   <p>A semantic layer over images, comics, and visualizations. Draw nested rectangles and circles and label them.</p>
   <h2>Install</h2>
-  <p><a class="bm" href="{{HREF}}">anno</a> <small>({{SIZE}} KB)</small></p>
+  <p><a class="bm" href="{{HREF}}">anno</a> <small>({{SIZE}} characters; it loads the script from this site)</small></p>
   <p>Drag the button above to your bookmarks bar, then click it on any page with images.</p>
+  <details>
+    <summary>Can't drag it?</summary>
+    <p>Create a bookmark by hand and paste this as its URL:</p>
+    <p><input id="bm-code" readonly value="{{HREF}}" style="width:100%"> <button id="bm-copy" type="button">Copy</button></p>
+  </details>
+  <p><small>The bookmark only loads <code>bookmarklet.js</code> from this site. A page whose security policy (CSP) blocks external scripts or <code>javascript:</code> links won't run it.</small></p>
   <ul>
     <li>Drag on an image to draw a region; drawing inside a region nests it.</li>
     <li>Type a label and press Enter. Double-click a region to relabel it.</li>
@@ -49,6 +55,12 @@
       document.head.appendChild(s);
     };
     document.getElementById("try").addEventListener("click", start);
+    document.getElementById("bm-copy").addEventListener("click", async (e) => {
+      const input = document.getElementById("bm-code");
+      input.select();
+      try { await navigator.clipboard.writeText(input.value); e.target.textContent = "Copied"; } catch { document.execCommand("copy"); }
+      setTimeout(() => (e.target.textContent = "Copy"), 1500);
+    });
     document.getElementById("reset").addEventListener("click", async () => {
       await window.__anno__?.forgetPage?.();
       location.reload();
