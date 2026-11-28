@@ -16,6 +16,7 @@
   let selected = null;
   const layers = [];
   let onChange = () => {};
+  let onSaved = () => {};
 
   const css = (node, styles) => Object.assign(node.style, styles);
   const el = (tag, attrs = {}, styles = {}) => {
@@ -246,6 +247,7 @@
 
     const persist = img.getAttribute("data-anno-persist") !== "false";
     state.save = () => {
+      onSaved();
       if (!persist) return;
       try {
         localStorage.setItem(storeKey(src), JSON.stringify(root.children));
@@ -479,6 +481,19 @@
       input[name="level"] { width:44px }
       .outline-wrap { padding:6px 8px 10px; border-top:1px solid #333 }
       .outline-wrap summary { cursor:pointer; color:#fff; font-weight:600 }
+      .history-wrap { padding:6px 8px 10px; border-top:1px solid #333 }
+      .history-wrap summary { cursor:pointer; color:#fff; font-weight:600 }
+      .history-wrap summary small { color:#999; font-weight:400; margin-left:6px }
+      .history { list-style:none; margin:4px 0 0; padding:0; max-height:160px; overflow:auto }
+      .history li { margin:0 }
+      .history button { all:unset; box-sizing:border-box; width:100%; cursor:pointer; padding:3px 6px; border-radius:4px;
+                        display:flex; gap:8px; color:#ddd }
+      .history button:hover { background:#333 }
+      .history button:focus-visible { outline:2px solid #2a9d8f }
+      .history button[aria-current="step"] { background:#2a9d8f55; color:#fff }
+      .history .undone { opacity:.5 }
+      .history time { color:#999; flex:none; font-variant-numeric:tabular-nums }
+      .bar button[disabled] { opacity:.35; cursor:default }
       .outline-wrap summary small { color:#999; font-weight:400; margin-left:6px }
       .outline ul { list-style:none; margin:2px 0 0 6px; padding:0 0 0 10px; border-left:2px solid #555 }
       .outline > ul, .outline > div > ul { margin-left:0; padding-left:0; border-left:none }
@@ -553,6 +568,8 @@
       <span class="grip" role="button" tabindex="0" aria-label="Move anno toolbar. Drag, or use arrow keys (Shift for larger steps)." title="Drag to move (or arrow keys)">⠿ anno</span>
       <button data-tool="rect" aria-pressed="true" title="Draw rectangles">▭ Rect</button>
       <button data-tool="circle" aria-pressed="false" title="Draw circles / ellipses">◯ Circle</button>
+      <button data-act="undo" title="Undo (Ctrl/Cmd+Z)" aria-label="Undo" disabled>↶</button>
+      <button data-act="redo" title="Redo (Ctrl/Cmd+Shift+Z)" aria-label="Redo" disabled>↷</button>
       <button data-act="delete" title="Delete selected region (Del)">🗑</button>
       <button data-act="copy" title="Copy annotations as JSON">Copy JSON</button>
       <button data-act="hide" title="Show/hide layers">👁</button>
@@ -601,6 +618,10 @@
       <details class="outline-wrap" open>
         <summary>Outline <small>Enter adds a sibling; Alt+Up/Down changes row; Alt+Left/Right indents</small></summary>
         <div class="outline"></div>
+      </details>
+      <details class="history-wrap">
+        <summary>History <small class="hcount"></small></summary>
+        <ol class="history" reversed aria-label="Saved states, newest first"></ol>
       </details>
     </div>
     <span class="resize" role="button" tabindex="0" aria-label="Resize anno toolbar. Drag, or use arrow keys (Shift for larger steps). Double-click or press Enter to reset." title="Drag to resize (double-click to reset)">◢</span>
@@ -841,6 +862,142 @@
     }
     if (e.target.name === "o-level" && ["Enter", "ArrowUp", "ArrowDown"].includes(e.key)) outlineLevelKey = true;
   });
+
+  // ---- History: snapshots of every layer's regions, for undo/redo and rolling back to a state ----
+  const HISTORY_MAX = 100;
+  const COALESCE_MS = 1000;
+  const history = { entries: [], index: -1 };
+  let restoring = false;
+  const snapshot = () => layers.map((l) => JSON.stringify(l.root.children));
+
+  const flatten = (snap) =>
+    snap.flatMap((json) => {
+      const out = [];
+      const walk = (list, d) => list.forEach((r) => {
+        out.push({ d, label: r.label, role: r.role, shape: r.shape, box: [r.x, r.y, r.w, r.h].map((v) => +v.toFixed(4)).join() });
+        walk(r.children, d + 1);
+      });
+      walk(JSON.parse(json), 0);
+      return out;
+    });
+
+  // Summarise what changed between two snapshots. `kind` decides whether quick edits merge.
+  const describe = (prev, next) => {
+    const a = flatten(prev), b = flatten(next);
+    const plural = (n) => `${n} region${n === 1 ? "" : "s"}`;
+    if (b.length > a.length) return { kind: "add", text: `Added ${plural(b.length - a.length)}` };
+    if (b.length < a.length) return { kind: "remove", text: `Removed ${plural(a.length - b.length)}` };
+    const key = (r) => JSON.stringify(r);
+    const sortedKeys = (list) => list.map(key).sort().join("|");
+    const changed = a.map((r, i) => i).filter((i) => key(a[i]) !== key(b[i]));
+    if (!changed.length) return null;
+    if (sortedKeys(a) === sortedKeys(b)) return { kind: "order", text: "Reordered regions" };
+    const sameButDepth = changed.every((i) => key({ ...a[i], d: 0 }) === key({ ...b[i], d: 0 }));
+    if (sameButDepth) return { kind: "nest", text: "Changed nesting" };
+    if (changed.length > 1) return { kind: "edit", text: `Edited ${plural(changed.length)}` };
+    const x = a[changed[0]], y = b[changed[0]];
+    if (x.label !== y.label) return { kind: "label", text: `Label: ${y.label ? `“${y.label.slice(0, 24)}”` : "(empty)"}` };
+    if (x.role !== y.role) return { kind: "edit", text: `Role: ${y.role}` };
+    if (x.shape !== y.shape) return { kind: "edit", text: `Shape: ${y.shape}` };
+    return { kind: "edit", text: `Moved or resized “${(y.label || y.shape).slice(0, 24)}”` };
+  };
+
+  const stamp = (t) => new Date(t).toLocaleTimeString([], { hour12: false });
+
+  const record = (initial = false) => {
+    if (restoring) return;
+    const snap = snapshot();
+    const top = history.entries[history.index];
+    if (top && snap.join("\u0001") === top.snap.join("\u0001")) return;
+    const now = Date.now();
+    const info = initial || !top ? { kind: "init", text: "Initial state" } : describe(top.snap, snap);
+    if (!info) return;
+    // Typing or dragging produces many saves in a row; fold them into one entry.
+    const prevEntry = history.entries[history.index - 1];
+    if (
+      !initial && top && prevEntry && history.index === history.entries.length - 1 &&
+      (info.kind === "label" || info.kind === "edit") && top.kind === info.kind && now - top.t < COALESCE_MS
+    ) {
+      const again = describe(prevEntry.snap, snap);
+      Object.assign(top, { snap, t: now, text: again ? again.text : info.text });
+      if (!again) { history.entries.splice(history.index, 1); history.index--; }
+    } else {
+      history.entries.splice(history.index + 1);
+      history.entries.push({ snap, t: now, kind: info.kind, text: info.text });
+      if (history.entries.length > HISTORY_MAX) history.entries.shift();
+      history.index = history.entries.length - 1;
+    }
+    updateHistoryUI();
+  };
+
+  const selectedPath = () => {
+    for (let li = 0; li < layers.length; li++) {
+      const find = (list, trail) => {
+        for (let i = 0; i < list.length; i++) {
+          if (list[i] === selected) return [...trail, i];
+          const f = find(list[i].children, [...trail, i]);
+          if (f) return f;
+        }
+        return null;
+      };
+      const p = find(layers[li].root.children, []);
+      if (p) return [li, p];
+    }
+    return null;
+  };
+
+  const restoreTo = (index) => {
+    const entry = history.entries[index];
+    if (!entry || index === history.index) return;
+    const path = selectedPath();
+    restoring = true;
+    try {
+      layers.forEach((l, i) => { l.root.children = JSON.parse(entry.snap[i]).map(normalize); });
+      selected = null;
+      if (path) {
+        let list = layers[path[0]].root.children, found = null;
+        for (const i of path[1]) { found = list?.[i]; list = found?.children; }
+        selected = found || null;
+      }
+      layers.forEach((l) => { l.save(); l.render(); });
+    } finally {
+      restoring = false;
+    }
+    history.index = index;
+    updateHistoryUI();
+  };
+  const undo = () => restoreTo(history.index - 1);
+  const redo = () => restoreTo(history.index + 1);
+
+  const historyList = shadow.querySelector(".history");
+  const historyCount = shadow.querySelector(".hcount");
+  const undoBtn = shadow.querySelector('[data-act="undo"]');
+  const redoBtn = shadow.querySelector('[data-act="redo"]');
+  function updateHistoryUI() {
+    undoBtn.disabled = history.index <= 0;
+    redoBtn.disabled = history.index >= history.entries.length - 1;
+    historyCount.textContent = `${history.entries.length} state${history.entries.length === 1 ? "" : "s"}`;
+    const items = history.entries.map((entry, i) => {
+      const li = el("li");
+      const b = el("button", { type: "button", "data-history": String(i), title: i === history.index ? "Current state" : "Restore this state" });
+      if (i === history.index) b.setAttribute("aria-current", "step");
+      if (i > history.index) b.className = "undone";
+      const time = el("time");
+      time.textContent = stamp(entry.t);
+      const text = el("span");
+      text.textContent = entry.text;
+      b.append(time, text);
+      li.appendChild(b);
+      return li;
+    });
+    historyList.replaceChildren(...items.reverse());
+  }
+  historyList.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-history]");
+    if (b) restoreTo(+b.dataset.history);
+  });
+  historyList.addEventListener("keydown", (e) => e.stopPropagation());
+  onSaved = () => record();
 
   onChange = () => {
     if (fromTable) {
@@ -1269,6 +1426,8 @@
       tool = b.dataset.tool;
       shadow.querySelectorAll("[data-tool]").forEach((t) => t.setAttribute("aria-pressed", String(t === b)));
     } else if (b.dataset.view) setView(b.dataset.view);
+    else if (b.dataset.act === "undo") undo();
+    else if (b.dataset.act === "redo") redo();
     else if (b.dataset.act === "delete") removeSelected();
     else if (b.dataset.act === "copy") {
       const json = JSON.stringify(exportAll(), null, 2);
@@ -1417,6 +1576,13 @@
 
   const onKey = (e) => {
     const t = e.composedPath()[0];
+    const typing = t.isContentEditable || t.tagName === "TEXTAREA" || (t.tagName === "INPUT" && t.type !== "checkbox");
+    // In text fields the browser's own undo handles typing, which then flows into the history.
+    if (active && !typing && (e.ctrlKey || e.metaKey) && !e.altKey) {
+      const k = e.key.toLowerCase();
+      if (k === "z") { e.preventDefault(); return e.shiftKey ? redo() : undo(); }
+      if (k === "y") { e.preventDefault(); return redo(); }
+    }
     if (!active || t.isContentEditable || /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName)) return;
     if (e.key === "Delete" || e.key === "Backspace") {
       if (selected) { e.preventDefault(); removeSelected(); }
@@ -1450,6 +1616,7 @@
   });
   targets.forEach((img) => layers.push(createLayer(img)));
   onChange();
+  record(true);
   if (!targets.length) alert("anno: no images found on this page.");
 
   window[KEY] = { toggle, destroy, export: exportAll };
