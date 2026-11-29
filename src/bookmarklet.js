@@ -447,11 +447,11 @@
           { "data-anno-label": "" },
           {
             position: "absolute",
-            // Above the box normally; inside it for the current region, whose box clips overflow.
-            left: isCurrent ? "0" : "50%",
+            // Above the box in edit mode; inside reading mode and on the current edit region.
+            left: reading || isCurrent ? "0" : "50%",
             top: "0",
-            transform: isCurrent ? "none" : "translate(-50%, -100%)",
-            maxWidth: isCurrent ? "100%" : "240px",
+            transform: reading || isCurrent ? "none" : "translate(-50%, -100%)",
+            maxWidth: reading || isCurrent ? "100%" : "240px",
             boxSizing: "border-box",
             padding: "1px 6px",
             font: "12px/1.4 system-ui, sans-serif",
@@ -459,8 +459,10 @@
             background: color,
             borderRadius: "3px",
             whiteSpace: "pre-wrap",
+            overflowWrap: "anywhere",
             pointerEvents: "none",
             display: region.label ? "block" : "none",
+            ...(reading ? { maxHeight: "100%", overflow: "hidden" } : {}),
           },
         );
         label.textContent = region.label || "";
