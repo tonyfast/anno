@@ -42,6 +42,17 @@
   <pre><code>&lt;script src="https://tonyfast.github.io/anno/bookmarklet.js"
         data-anno-mode="read" data-anno-src="annotations.json"&gt;&lt;/script&gt;</code></pre>
   <p>The JSON URL is relative to the page and must be accessible without credentials; cross-origin requests require CORS permission. Published regions are attached to matching elements automatically.</p>
+  <p>Alternatively, place anno's exported JSON in a non-executing script before anno's script, and reference its ID:</p>
+  <pre><code>&lt;div id="artwork"&gt;Your content&lt;/div&gt;
+&lt;script type="application/json" id="annotations"&gt;
+{"images":[{"src":"container:#artwork","tag":"div","regions":[
+  {"shape":"rect","role":"note","label":"A detail",
+   "x":0.1,"y":0.2,"w":0.5,"h":0.4,"children":[]}
+]}]}
+&lt;/script&gt;
+&lt;script src="https://tonyfast.github.io/anno/bookmarklet.js"
+        data-anno-mode="read" data-anno-json="annotations"&gt;&lt;/script&gt;</code></pre>
+  <p>Use anno JSON, not COCO JSON. To safely embed arbitrary JSON, replace <code>&lt;</code> with <code>\u003c</code> within the JSON. Use either <code>data-anno-json</code> or <code>data-anno-src</code>; the existing <code>window.__anno_data__</code> takes precedence over either. Saved browser annotations take priority in edit mode; published annotations take priority in reading mode.</p>
   <ul>
     <li>Choose an element with <b>⌖ Pick</b>, then drag on it to draw a region; drawing inside a region nests it.</li>
     <li>Type a label and press Enter. Double-click a region to relabel it.</li>

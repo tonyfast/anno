@@ -34,6 +34,28 @@ To open published annotations in reading mode, add `data-anno-mode="read"` and `
 
 The JSON URL is resolved relative to the page. It must be accessible without credentials, and cross-origin requests need CORS permission. See [Publishing annotations for readers](#publishing-annotations-for-readers) for how to create the JSON.
 
+Alternatively, embed anno's exported JSON in a separate, non-executing script and reference its ID with `data-anno-json`:
+
+```html
+<div id="artwork">Your image or other content</div>
+<script type="application/json" id="annotations">
+{
+  "images": [{
+    "src": "container:#artwork",
+    "tag": "div",
+    "regions": [{
+      "shape": "rect", "role": "note", "label": "A detail",
+      "x": 0.1, "y": 0.2, "w": 0.5, "h": 0.4, "children": []
+    }]
+  }]
+}
+</script>
+<script src="https://tonyfast.github.io/anno/bookmarklet.js"
+        data-anno-mode="read" data-anno-json="annotations"></script>
+```
+
+Place the JSON script before anno's script; `data-anno-json` is an element ID, not a URL or CSS selector. When embedding arbitrary JSON, replace `<` inside the JSON with `\u003c` so text such as `</script>` cannot end the script element. Use either `data-anno-json` or `data-anno-src`, not both. `window.__anno_data__` remains supported and takes precedence over either source. Invalid input or a failed fetch is reported and anno does not start.
+
 ## Reading mode
 
 Reading mode shows the annotations without any editing tools, so people can read them the way that suits their device:
@@ -56,7 +78,7 @@ Annotations you draw are saved in your own browser, so to let other people read 
         data-anno-mode="read" data-anno-src="annotations.json"></script>
 ```
 
-Entries are matched to the page's images by their `src` (containers by `container:<css path>`). Targets with published regions are attached automatically; unrelated images are not. `window.__anno_data__ = {...}` works instead of `data-anno-src`. A reader's own saved annotations only show if nothing was published for that element.
+Entries are matched to the page's images by their exported `src` (containers by `container:<css path>`); reused data must reference matching elements on the new page. Targets with published regions are attached automatically; unrelated images are not. The supported input is anno's own JSON, not COCO JSON or other export formats. Reading mode prefers published data; edit mode prefers that browser's saved annotations, then published data.
 
 ## Use
 

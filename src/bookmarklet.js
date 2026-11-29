@@ -8,6 +8,7 @@
   const scriptEl = document.currentScript;
   const scriptMode = scriptEl && scriptEl.getAttribute("data-anno-mode");
   const scriptData = scriptEl && scriptEl.getAttribute("data-anno-src");
+  const scriptDataId = scriptEl && scriptEl.getAttribute("data-anno-json");
   // Claim the slot now: loading saved data is asynchronous, and a second click must not start a second copy.
   window[KEY] = { toggle() {}, setMode() {}, destroy() {}, export: () => ({}), forgetPage: async () => {} };
 
@@ -158,12 +159,41 @@
     };
   })();
   await storage.init();
-  // Annotations published for readers: window.__anno_data__, or the JSON file named by the script tag's data-anno-src.
-  let published = null;
+  const loadPublished = async (globalData, dataURL, dataId) => {
+    if (dataURL !== null && dataId !== null) throw new Error("Use either data-anno-src or data-anno-json, not both.");
+    let data = globalData;
+    if (!data && dataId !== null) {
+      const node = document.getElementById(dataId);
+      if (!node || node.tagName !== "SCRIPT" || node.getAttribute("type")?.trim().toLowerCase() !== "application/json") {
+        throw new Error(`data-anno-json must reference an existing <script type="application/json"> by ID: ${dataId}`);
+      }
+      data = JSON.parse(node.textContent);
+    } else if (!data && dataURL !== null) {
+      const response = await fetch(new URL(dataURL, document.baseURI), { credentials: "omit" });
+      if (!response.ok) throw new Error(`Annotation request failed (HTTP ${response.status}).`);
+      data = await response.json();
+    }
+    if ((data === null || data === undefined) && dataURL === null && dataId === null) return null;
+    const validRegions = (regions) => Array.isArray(regions) && regions.every((region) =>
+      region && typeof region === "object" && !Array.isArray(region) &&
+      (region.children === undefined || validRegions(region.children)));
+    if (!data || typeof data !== "object" || Array.isArray(data) || !Array.isArray(data.images) ||
+        !data.images.every((entry) => entry && typeof entry.src === "string" && validRegions(entry.regions))) {
+      throw new Error("Expected anno JSON with an images array containing src and regions; other export formats are not supported.");
+    }
+    return data;
+  };
+  let published;
   try {
-    published = window.__anno_data__ || (scriptData ? await (await fetch(new URL(scriptData, document.baseURI), { credentials: "omit" })).json() : null);
-  } catch {}
-  const publishedImages = Array.isArray(published && published.images) ? published.images : [];
+    published = await loadPublished(window.__anno_data__, scriptData, scriptDataId);
+  } catch (error) {
+    console.error("anno: could not load annotations:", error);
+    alert(`anno: could not load annotations: ${error.message}`);
+    focusStyle.remove();
+    delete window[KEY];
+    return;
+  }
+  const publishedImages = published ? published.images : [];
   const publishedRegions = (ident) => {
     const entry = publishedImages.find((i) => i && i.src === ident.id);
     return entry ? entry.regions : null;
