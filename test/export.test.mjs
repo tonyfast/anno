@@ -81,6 +81,13 @@ test("HTML layers fill their parent while retaining their exported aspect ratio"
   assert.match(html, /left:10%;top:20%;width:50%;height:60%/);
 });
 
+test("HTML label spans fill their regions without obscuring or intercepting nested regions", () => {
+  const html = helpers([makeImage()]).exportVisual("html").text;
+  assert.match(html, /\.anno-label\{position:absolute;inset:0;box-sizing:border-box;/);
+  assert.match(html, /\.anno-label\{[^}]*pointer-events:none/);
+  assert.doesNotMatch(html, /\.anno-label\{[^}]*background:/);
+});
+
 test("SVG retains nested labels and escapes markup", () => {
   const { exportVisual } = helpers([makeImage(), makeContainer()]);
   const svg = exportVisual("svg").text;
