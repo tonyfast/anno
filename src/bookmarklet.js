@@ -34,6 +34,7 @@
 
   const MIN_PX = 8;
   const MAX_LEVEL = 6;
+  const NEW_REGION_ROLE = "presentation";
   const COLORS = ["#e63946", "#2a9d8f", "#f4a261", "#457b9d", "#8e44ad", "#d4a017"];
   // Everything is stored per page (URL without the #fragment), and per element within the page.
   const pageKey = location.href.split("#")[0];
@@ -208,7 +209,7 @@
     return px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h;
   };
 
-  // ARIA roles offered for a region. "group" is the default.
+  // ARIA roles offered for a region.
   const ROLE_GROUPS = [
     ["General", ["group", "presentation", "img", "figure", "caption", "note"]],
     ["Landmarks", ["banner", "complementary", "contentinfo", "form", "main", "navigation", "region", "search"]],
@@ -624,7 +625,7 @@
       }
       if (!drag.region) {
         if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < MIN_PX) return;
-        drag.region = { shape: tool, role: "group", x: 0, y: 0, w: 0.001, h: 0.001, label: "", children: [] };
+        drag.region = { shape: tool, role: NEW_REGION_ROLE, x: 0, y: 0, w: 0.001, h: 0.001, label: "", children: [] };
         (drag.found ? drag.found.children : root.children).push(drag.region);
       }
       const cur = toLocal(e, drag.path);
@@ -794,7 +795,7 @@
 
   // Adds a default-sized region inside `parent`, or at the top level of `layer`.
   const addRegion = (layer, parent) => {
-    const region = { shape: tool, role: "group", x: 0.25, y: 0.25, w: 0.5, h: 0.5, label: "", children: [] };
+    const region = { shape: tool, role: NEW_REGION_ROLE, x: 0.25, y: 0.25, w: 0.5, h: 0.5, label: "", children: [] };
     (parent ? parent.children : layer.root.children).push(region);
     layer.save();
     select(region);
@@ -1336,7 +1337,7 @@
   const addSiblingAfter = (region) => {
     const loc = locate(region);
     if (!loc) return;
-    const sibling = { shape: tool, role: "group", x: 0.25, y: 0.25, w: 0.5, h: 0.5, label: "", children: [] };
+    const sibling = { shape: tool, role: NEW_REGION_ROLE, x: 0.25, y: 0.25, w: 0.5, h: 0.5, label: "", children: [] };
     loc.list.splice(loc.list.indexOf(region) + 1, 0, sibling);
     loc.layer.save();
     select(sibling);
@@ -1923,7 +1924,7 @@
     if (gap > 0) {
       Object.assign(region, { x: 0, y: 0, w: 1, h: 1 });
       for (let k = 0; k < gap; k++) {
-        top = { shape: "rect", role: "group", x: 0, y: 0, w: 1, h: 1, label: "", children: [top] };
+        top = { shape: "rect", role: NEW_REGION_ROLE, x: 0, y: 0, w: 1, h: 1, label: "", children: [top] };
       }
     }
     Object.assign(top, placed);
