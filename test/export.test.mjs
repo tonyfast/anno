@@ -64,9 +64,9 @@ test("HTML exports the nested region roles, labels and heading levels without ex
   const { exportVisual } = helpers([image, makeContainer()]);
   const html = exportVisual("html").text;
   assert.match(html, /data-anno-level="1" role="figure" aria-label="Parent &amp; &lt;A&gt;"/);
-  assert.match(html, /<span class="anno-label" aria-hidden="true">Parent &amp; &lt;A&gt;<\/span><div class="anno-region" data-anno-region="circle" data-anno-level="2" role="note" tabindex="0"/);
-  assert.match(html, /role="heading" aria-level="2" tabindex="0"/);
-  assert.match(html, /<span class="anno-label">Child<\/span>/);
+  assert.match(html, /<span class="anno-label" aria-hidden="true">Parent &amp; &lt;A&gt;<\/span><div class="anno-region" data-anno-region="circle" data-anno-level="2" role="note" aria-label="Child" tabindex="0"/);
+  assert.match(html, /role="heading" aria-label="Heading" aria-level="2" tabindex="0"/);
+  assert.match(html, /<span class="anno-label" aria-hidden="true">Child<\/span>/);
   assert.doesNotMatch(html, /<svg|<ul|<section|<h[1-6]/);
   assert.match(html, /<img class="anno-background"[^>]+alt="" aria-hidden="true">/);
   assert.match(html, /@media \(forced-colors:active\)/);
@@ -86,6 +86,8 @@ test("HTML label spans fill their regions without obscuring or intercepting nest
   assert.match(html, /\.anno-label\{position:absolute;inset:0;box-sizing:border-box;/);
   assert.match(html, /\.anno-label\{[^}]*pointer-events:none/);
   assert.doesNotMatch(html, /\.anno-label\{[^}]*background:/);
+  assert.match(html, /\.anno-region\{position:absolute;box-sizing:border-box\}/);
+  assert.match(html, /\.anno-region::before\{[^}]*border-radius:var\(--radius\);pointer-events:none/);
 });
 
 test("SVG retains nested labels and escapes markup", () => {
@@ -115,7 +117,17 @@ test("HTML presentation regions have no conflicting ARIA name or focusability an
   }
   assert.match(html, /role="presentation"[^>]*><span class="anno-label">Parent &amp; &lt;A&gt;<\/span>/);
   assert.match(html, /role="presentation"[^>]*><span class="anno-label">Leaf &amp; label<\/span>/);
-  assert.match(html, /role="note" tabindex="0"[^>]*><span class="anno-label">Nested note<\/span>/);
+  assert.match(html, /role="note" aria-label="Nested note" tabindex="0"[^>]*><span class="anno-label" aria-hidden="true">Nested note<\/span>/);
+});
+
+test("HTML roles that prohibit accessible names retain their text rather than an aria-label", () => {
+  const image = makeImage();
+  const roles = ["caption", "code", "deletion", "emphasis", "insertion", "paragraph", "strong", "subscript", "superscript"];
+  image.root = { children: roles.map((role) => ({ ...region, role, label: `${role} text`, children: [] })) };
+  const html = helpers([image]).exportVisual("html").text;
+  for (const role of roles) {
+    assert.match(html, new RegExp(`role="${role}" tabindex="0"[^>]*><span class="anno-label">${role} text</span>`));
+  }
 });
 
 test("HTML and SVG do not include unannotated layers", () => {
