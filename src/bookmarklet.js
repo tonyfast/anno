@@ -814,6 +814,168 @@
     images: layers.map((l) => ({ src: l.src, tag: l.tag, regions: l.root.children.map(strip) })),
   });
 
+  const escapeMarkup = (value) => String(value)
+    .replace(/[^\u0009\u000a\u000d\u0020-\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/gu, "\ufffd")
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;").replace(/'/g, "&apos;");
+  const number = (n) => +n.toPrecision(12);
+  const imageURL = (layer) => layer.tag === "img" ? layer.img.currentSrc || layer.img.src : "";
+
+  // Walk in image coordinates, retaining the original nesting for presentation exports.
+  const walkBoxes = (regions, parent, visit, parentId = null) => {
+    regions.forEach((region) => {
+      const box = {
+        x: parent.x + region.x * parent.w, y: parent.y + region.y * parent.h,
+        w: region.w * parent.w, h: region.h * parent.h,
+      };
+      const id = visit(region, box, parentId);
+      walkBoxes(region.children, box, visit, id);
+    });
+  };
+  const polygonFor = (box) => Array.from({ length: 64 }, (_, i) => {
+    const angle = 2 * Math.PI * i / 64;
+    return [number(box.x + box.w * (1 + Math.cos(angle)) / 2), number(box.y + box.h * (1 + Math.sin(angle)) / 2)];
+  });
+
+  const imageDataset = () => {
+    const images = [], omitted = [];
+    for (const layer of layers) {
+      if (!layer.root.children.length) continue;
+      const img = layer.img, url = imageURL(layer);
+      const style = getComputedStyle(img);
+      const box = img.getBoundingClientRect();
+      const decorated = ["borderTopWidth", "borderRightWidth", "borderBottomWidth", "borderLeftWidth",
+        "paddingTop", "paddingRight", "paddingBottom", "paddingLeft"].some((key) => parseFloat(style[key]) > 0);
+      const ratioDiffers = img.naturalWidth && img.naturalHeight && box.width && box.height &&
+        Math.abs(box.width / box.height - img.naturalWidth / img.naturalHeight) > 0.001;
+      const naturalSizeDiffers = Math.abs(box.width - img.naturalWidth) > 0.01 || Math.abs(box.height - img.naturalHeight) > 0.01;
+      const doesNotFill = (ratioDiffers && style.objectFit !== "fill") ||
+        (style.objectFit === "none" && naturalSizeDiffers) ||
+        (style.objectFit === "scale-down" && (box.width > img.naturalWidth + 0.01 || box.height > img.naturalHeight + 0.01));
+      let filename = "";
+      try {
+        const parsed = new URL(url, document.baseURI);
+        if (parsed.protocol === "http:" || parsed.protocol === "https:") filename = decodeURIComponent(parsed.pathname.split("/").pop());
+      } catch {
+        // The target cannot be matched to an image filename by the importing tool.
+      }
+      if (layer.tag !== "img" || !filename || !img.naturalWidth || !img.naturalHeight || !box.width || !box.height ||
+          decorated || style.transform !== "none" || doesNotFill) {
+        omitted.push(layer.name);
+        continue;
+      }
+      images.push({ layer, url, filename, width: img.naturalWidth, height: img.naturalHeight });
+    }
+    if (!images.length) throw new Error("No annotated images can be exported. Images need a filename, loaded intrinsic dimensions, and an unpadded, untransformed image box without object-fit cropping or letterboxing.");
+    if (new Set(images.map((i) => i.filename)).size !== images.length) {
+      throw new Error("Image filenames must be unique for COCO and CVAT exports. Rename or detach duplicate filenames first.");
+    }
+    return { images, omitted };
+  };
+
+  const exportVision = (format) => {
+    const { images, omitted } = imageDataset();
+    const categories = new Map(), annotations = [];
+    const category = (label) => {
+      const name = label || "(unlabeled)";
+      if (!categories.has(name)) categories.set(name, categories.size + 1);
+      return categories.get(name);
+    };
+    images.forEach((image, index) => {
+      image.annotations = [];
+      walkBoxes(image.layer.root.children, { x: 0, y: 0, w: image.width, h: image.height }, (region, box) => {
+        const points = region.shape === "circle" ? polygonFor(box) : [
+          [number(box.x), number(box.y)], [number(box.x + box.w), number(box.y)],
+          [number(box.x + box.w), number(box.y + box.h)], [number(box.x), number(box.y + box.h)],
+        ];
+        const annotation = { id: annotations.length + 1, image_id: index + 1, category_id: category(region.label),
+          bbox: [box.x, box.y, box.w, box.h].map(number),
+          area: number(Math.abs(points.reduce((sum, p, i) => {
+            const next = points[(i + 1) % points.length];
+            return sum + (p[0] - box.x) * (next[1] - box.y) - (next[0] - box.x) * (p[1] - box.y);
+          }, 0)) / 2), segmentation: [points.flat()], iscrowd: 0, points, label: region.label || "(unlabeled)" };
+        annotations.push(annotation);
+        image.annotations.push(annotation);
+      });
+    });
+    if (format === "coco") {
+      const data = {
+        info: { description: document.title || "anno annotations" },
+        images: images.map((i, index) => ({ id: index + 1, file_name: i.filename, width: i.width, height: i.height, coco_url: i.url })),
+        categories: [...categories].map(([name, id]) => ({ id, name, supercategory: "" })),
+        annotations: annotations.map(({ points, label, ...annotation }) => annotation),
+      };
+      return { text: JSON.stringify(data, null, 2), filename: "anno-coco.json", type: "application/json", omitted };
+    }
+    const esc = escapeMarkup;
+    const labels = [...categories.keys()].map((name) => `<label><name>${esc(name)}</name><type>any</type><attributes/></label>`).join("");
+    const imageXML = images.map((image, index) => `<image id="${index}" name="${esc(image.filename)}" width="${image.width}" height="${image.height}">` +
+      image.annotations.map((a, order) => a.points.length === 4
+        ? `<box label="${esc(a.label)}" xtl="${a.bbox[0]}" ytl="${a.bbox[1]}" xbr="${number(a.bbox[0] + a.bbox[2])}" ybr="${number(a.bbox[1] + a.bbox[3])}" occluded="0" z_order="${order}"/>`
+        : `<polygon label="${esc(a.label)}" points="${a.points.map((p) => p.join(",")).join(";")}" occluded="0" z_order="${order}"/>`).join("") + "</image>").join("");
+    return { text: `<?xml version="1.0" encoding="utf-8"?>\n<annotations><version>1.1</version><meta><task><name>${esc(document.title || "anno annotations")}</name><size>${images.length}</size><mode>annotation</mode><labels>${labels}</labels></task></meta>${imageXML}</annotations>`,
+      filename: "annotations.xml", type: "application/xml", omitted };
+  };
+
+  const visualLayers = () => layers.map((layer) => {
+    const rect = layer.layer.getBoundingClientRect();
+    if ((!rect.width || !rect.height) && layer.root.children.length) {
+      throw new Error(`Cannot export the hidden or zero-sized layer "${layer.name}". Show it before exporting.`);
+    }
+    return { layer, width: rect.width || 320, height: rect.height || 200 };
+  });
+
+  const svgFor = (visuals) => {
+    const width = Math.max(320, ...visuals.map((v) => v.width));
+    const height = Math.max(1, visuals.reduce((sum, v) => sum + v.height + 35, 0));
+    let offset = 0, clipId = 0;
+    const esc = escapeMarkup;
+    const regionSVG = (regions, parent, depth) => regions.map((r) => {
+      const box = { x: parent.x + r.x * parent.w, y: parent.y + r.y * parent.h, w: r.w * parent.w, h: r.h * parent.h };
+      const color = depthColor(depth), id = `clip-${++clipId}`;
+      const shape = r.shape === "circle"
+        ? `<ellipse cx="${number(box.x + box.w / 2)}" cy="${number(box.y + box.h / 2)}" rx="${number(box.w / 2)}" ry="${number(box.h / 2)}"/>`
+        : `<rect x="${number(box.x)}" y="${number(box.y)}" width="${number(box.w)}" height="${number(box.h)}"/>`;
+      return `<g role="${esc(r.role || "group")}" aria-label="${esc(r.label || `${r.shape} region`)}"><title>${esc(r.label || `${r.shape} region`)}</title>` +
+        `<g fill="none" stroke="${color}" stroke-width="2">${shape}</g>` +
+        `<clipPath id="${id}"><rect x="${number(box.x)}" y="${number(box.y)}" width="${number(box.w)}" height="${number(box.h)}"/></clipPath>` +
+        (r.label ? `<text x="${number(box.x + 3)}" y="${number(box.y + 13)}" clip-path="url(#${id})" fill="${color}" font-family="sans-serif" font-size="12">${esc(r.label)}</text>` : "") +
+        regionSVG(r.children, box, depth + 1) + "</g>";
+    }).join("");
+    const content = visuals.map(({ layer, width: w, height: h }) => {
+      const y = offset;
+      offset += h + 35;
+      const url = imageURL(layer);
+      const backdrop = url ? `<image href="${esc(url)}" width="${number(w)}" height="${number(h)}" preserveAspectRatio="none"/>`
+        : `<rect width="${number(w)}" height="${number(h)}" fill="#eee"/>`;
+      return `<g transform="translate(0 ${number(y)})"><text x="0" y="16" font-family="sans-serif" font-size="14">${esc(layer.name)}</text>` +
+        `<g transform="translate(0 25)">${backdrop}${regionSVG(layer.root.children, { x: 0, y: 0, w, h }, 0)}</g></g>`;
+    }).join("");
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${number(width)}" height="${number(height)}" viewBox="0 0 ${number(width)} ${number(height)}" role="img" aria-label="${esc(document.title || "Annotations")}">${content}</svg>`;
+  };
+
+  const exportVisual = (format) => {
+    const visuals = visualLayers(), svg = svgFor(visuals);
+    if (format === "svg") return { text: `<?xml version="1.0" encoding="utf-8"?>\n${svg}`, filename: "anno.svg", type: "image/svg+xml" };
+    const list = (regions) => `<ul>${regions.map((r) => `<li>${escapeMarkup(r.label || `${r.shape} region`)} <small>(${escapeMarkup(r.role || "group")}, ${escapeMarkup(r.shape)})</small>${r.children.length ? list(r.children) : ""}</li>`).join("")}</ul>`;
+    const outline = visuals.map(({ layer }) => `<section><h2>${escapeMarkup(layer.name)}</h2>${list(layer.root.children)}</section>`).join("");
+    const text = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeMarkup(document.title || "Annotations")}</title><style>body{font:16px/1.5 system-ui,sans-serif;max-width:70rem;margin:auto;padding:1rem}svg{max-width:100%;height:auto}small{color:#555}</style></head><body><h1>${escapeMarkup(document.title || "Annotations")}</h1><p>Annotations from ${escapeMarkup(location.href)}. Image backgrounds refer to their original URLs; non-image layers are shown as blank boxes.</p>${svg}<h2>Annotation outline</h2>${outline}</body></html>`;
+    return { text, filename: "anno.html", type: "text/html" };
+  };
+
+  const downloadExport = (format) => {
+    const result = format === "json"
+      ? { text: JSON.stringify(exportAll(), null, 2), filename: "anno.json", type: "application/json" }
+      : format === "coco" || format === "cvat" ? exportVision(format) : exportVisual(format);
+    if (result.omitted?.length && !confirm(`These annotated layers cannot be represented accurately in ${format.toUpperCase()} and will be omitted:\n\n${result.omitted.join("\n")}\n\nExport the remaining images?`)) return;
+    const url = URL.createObjectURL(new Blob([result.text], { type: `${result.type};charset=utf-8` }));
+    const link = el("a", { href: url, download: result.filename });
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
   // Toolbar lives in a shadow root so page styles can't affect it.
   const host = el("div", { "data-anno-toolbar": "" }, {
     position: "fixed", top: "12px", right: "12px", zIndex: 2147483647, maxWidth: "calc(100vw - 24px)",
@@ -946,6 +1108,12 @@
       <button data-act="redo" title="Redo (Ctrl/Cmd+Shift+Z)" aria-label="Redo" disabled>↷</button>
       <button data-act="delete" title="Delete selected region (Del)">🗑</button>
       <button data-act="copy" title="Copy annotations as JSON">Copy JSON</button>
+      <select aria-label="Export format" data-export-format>
+        <option value="html">HTML</option><option value="json">JSON</option>
+        <option value="coco">COCO JSON</option><option value="cvat">CVAT XML</option>
+        <option value="svg">SVG</option>
+      </select>
+      <button data-act="export" title="Download annotations in the selected format">Export</button>
       <button data-act="read" title="Reading mode: hide the editing tools and just read the annotations">👓 Read</button>
       <button data-act="hide" title="Show/hide layers">👁</button>
       <button data-act="close" title="Remove anno">✕</button>
@@ -1850,6 +2018,14 @@
     else if (b.dataset.act === "undo") undo();
     else if (b.dataset.act === "redo") redo();
     else if (b.dataset.act === "delete") removeSelected();
+    else if (b.dataset.act === "export") {
+      try {
+        downloadExport(shadow.querySelector("[data-export-format]").value);
+      } catch (error) {
+        console.error("anno export failed:", error);
+        alert(`anno: export failed: ${error.message}`);
+      }
+    }
     else if (b.dataset.act === "copy") {
       const json = JSON.stringify(exportAll(), null, 2);
       Promise.resolve()
