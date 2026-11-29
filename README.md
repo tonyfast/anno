@@ -15,6 +15,25 @@ The script is far too long to be a `javascript:` bookmark, so the bookmark is a 
 
 A page whose Content Security Policy blocks external scripts or `javascript:` URLs won't run it. For those, a browser extension or userscript would be the way to go.
 
+## Add anno to your page
+
+To load anno directly, add this script tag after the content you want to annotate, just before `</body>`:
+
+```html
+<script src="https://tonyfast.github.io/anno/bookmarklet.js"></script>
+```
+
+Anno starts in edit mode. Use **⌖ Pick** to select an element; unrelated images are not attached automatically. You can also host the built `dist/bookmarklet.js` yourself and change the `src` to its URL. The page's Content Security Policy must allow the script's origin.
+
+To open published annotations in reading mode, add `data-anno-mode="read"` and `data-anno-src`:
+
+```html
+<script src="https://tonyfast.github.io/anno/bookmarklet.js"
+        data-anno-mode="read" data-anno-src="annotations.json"></script>
+```
+
+The JSON URL is resolved relative to the page. It must be accessible without credentials, and cross-origin requests need CORS permission. See [Publishing annotations for readers](#publishing-annotations-for-readers) for how to create the JSON.
+
 ## Reading mode
 
 Reading mode shows the annotations without any editing tools, so people can read them the way that suits their device:
