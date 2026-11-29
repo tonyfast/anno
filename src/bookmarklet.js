@@ -35,6 +35,7 @@
   const MIN_PX = 8;
   const MAX_LEVEL = 6;
   const NEW_REGION_ROLE = "presentation";
+  const editingFontSize = (toolbarWidth, viewportWidth) => 12 * Math.min(2, Math.max(1, viewportWidth / (2 * toolbarWidth)));
   const COLORS = ["#e63946", "#2a9d8f", "#f4a261", "#457b9d", "#8e44ad", "#d4a017"];
   // Everything is stored per page (URL without the #fragment), and per element within the page.
   const pageKey = location.href.split("#")[0];
@@ -186,6 +187,7 @@
   let tool = "rect";
   let active = true;
   let selected = null;
+  let editLabelSize = 12;
   const layers = [];
   let onChange = () => {};
   let onSaved = () => {};
@@ -319,6 +321,7 @@
       reading ? { "data-anno-layer": "" } : { "data-anno-layer": "", role: "group", "aria-label": layerLabel },
       { position: "absolute", zIndex: 2147483000, pointerEvents: "auto", touchAction: "none" },
     );
+    layer.style.setProperty("--anno-edit-label-size", `${editLabelSize}px`);
     parent.appendChild(layer);
 
     const nodeRegion = new WeakMap();
@@ -456,7 +459,7 @@
             maxWidth: reading || isCurrent ? "100%" : "240px",
             boxSizing: "border-box",
             padding: "1px 6px",
-            font: "12px/1.4 system-ui, sans-serif",
+            font: reading ? "12px/1.4 system-ui, sans-serif" : "var(--anno-edit-label-size, 12px)/1.4 system-ui, sans-serif",
             color: "#fff",
             background: color,
             borderRadius: "3px",
@@ -751,9 +754,17 @@
   };
 
   const editLabel = (state, region) => {
-    const label = state.nodes.get(region)?.querySelector(":scope > [data-anno-label]");
+    const node = state.nodes.get(region);
+    const label = node?.querySelector(":scope > [data-anno-label]");
     if (!label) return;
-    css(label, { display: "block", pointerEvents: "auto", minWidth: "40px", outline: "2px solid #fff" });
+    const clipped = [];
+    for (let parent = node; parent && parent !== state.layer; parent = parent.parentElement) {
+      if (parent.style.overflow === "hidden") {
+        clipped.push([parent, parent.style.overflow]);
+        parent.style.overflow = "visible";
+      }
+    }
+    css(label, { display: "block", pointerEvents: "auto", minWidth: "min(160px, 90vw)", maxWidth: "min(320px, 90vw)", outline: "2px solid #fff" });
     label.contentEditable = "plaintext-only";
     label.focus();
     const range = document.createRange();
@@ -762,6 +773,7 @@
     getSelection().addRange(range);
     let cancelled = false;
     label.addEventListener("blur", () => {
+      clipped.forEach(([parent, overflow]) => { parent.style.overflow = overflow; });
       if (!cancelled) region.label = label.textContent.trim();
       state.render();
       state.save();
@@ -2122,11 +2134,22 @@
 
   updateView();
 
+  const updateEditLabelSize = () => {
+    const width = host.getBoundingClientRect().width;
+    if (!width || !innerWidth) return;
+    editLabelSize = editingFontSize(width, innerWidth);
+    layers.forEach((l) => l.layer.style.setProperty("--anno-edit-label-size", `${editLabelSize}px`));
+  };
+  const toolbarObserver = new ResizeObserver(updateEditLabelSize);
+  toolbarObserver.observe(host);
+  updateEditLabelSize();
+
   const onResize = () => {
     const r = host.getBoundingClientRect();
     if (moved()) placeHost(r.left, r.top);
     if (size) applySize(size.w, size.h);
     else updateView();
+    updateEditLabelSize();
   };
   addEventListener("resize", onResize);
 
@@ -2218,6 +2241,7 @@
 
   const destroy = () => {
     stopPick();
+    toolbarObserver.disconnect();
     layers.forEach((l) => {
       l.observer.disconnect();
       l.layer.remove();

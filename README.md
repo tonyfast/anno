@@ -42,6 +42,7 @@ Entries are matched to the page's images by their `src` (containers by `containe
 
 - Click **⌖ Pick** and choose an image or another element, then drag on it to draw a region. Drawing inside a region nests the new one.
 - Type a label and press Enter. Double-click a region to relabel it.
+- On-image edit labels grow when the anno toolbar is narrower than half the viewport, up to twice their normal size. This is a layout-based approximation for zoomed-out pages, not a browser zoom measurement. While editing, the label can extend beyond a small region so its text is easier to read.
 - Click a region to select it; Delete removes it.
 - **Resize a shape on the image:** the current region is resizable with CSS `resize: both`. Click it (or focus its row) and drag the grip in its bottom-right corner. The new size is read back into the model, the X/Y/W/H fields and the JSON. While a region is current its label sits inside its top-left corner, and it can't grow past its parent.
 - The current region (the last one whose field you edited, or that you clicked) is marked `aria-current="true"` on its table row and on the image. Buttons and tick boxes don't change it.
