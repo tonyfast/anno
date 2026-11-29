@@ -66,6 +66,15 @@ test("HTML exports the nested region roles, labels and heading levels without ex
   assert.match(html, /<img class="anno-background"[^>]+alt="" aria-hidden="true">/);
 });
 
+test("HTML layers fill their parent while retaining their exported aspect ratio", () => {
+  const html = helpers([makeImage(), makeContainer()]).exportVisual("html").text;
+  assert.match(html, /\.anno-layer\{position:relative;width:100%;/);
+  assert.match(html, /class="anno-layer" style="aspect-ratio:400 \/ 200"/);
+  assert.match(html, /class="anno-layer" style="aspect-ratio:200 \/ 120"/);
+  assert.doesNotMatch(html, /class="anno-layer" style="[^"]*(?:width|height):/);
+  assert.match(html, /left:10%;top:20%;width:50%;height:60%/);
+});
+
 test("SVG retains nested labels and escapes markup", () => {
   const { exportVisual } = helpers([makeImage(), makeContainer()]);
   const svg = exportVisual("svg").text;
