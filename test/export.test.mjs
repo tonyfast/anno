@@ -76,6 +76,26 @@ test("SVG retains nested labels and escapes markup", () => {
   assert.match(svg, /aria-label="Child"/);
 });
 
+test("HTML presentation regions have no conflicting ARIA name or focusability and retain their text and children", () => {
+  const image = makeImage();
+  image.root = { children: [
+    { ...region, role: "presentation", children: [
+      { ...region.children[0], role: "presentation", label: "Leaf & label" },
+      { ...region.children[0], role: "note", label: "Nested note" },
+      { ...region.children[0], role: "presentation", label: "" },
+    ] },
+  ] };
+  const html = helpers([image]).exportVisual("html").text;
+  const presentationTags = html.match(/<div class="anno-region"[^>]*role="presentation"[^>]*>/g);
+  assert.equal(presentationTags.length, 3);
+  for (const tag of presentationTags) {
+    assert.doesNotMatch(tag, /aria-label|tabindex|aria-hidden/);
+  }
+  assert.match(html, /role="presentation"[^>]*><span class="anno-label">Parent &amp; &lt;A&gt;<\/span>/);
+  assert.match(html, /role="presentation"[^>]*><span class="anno-label">Leaf &amp; label<\/span>/);
+  assert.match(html, /role="note" aria-label="Nested note" tabindex="0"/);
+});
+
 test("HTML and SVG do not include unannotated layers", () => {
   const image = makeImage();
   image.root = { children: [] };

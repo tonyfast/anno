@@ -962,11 +962,13 @@
     const regionHTML = (regions, depth) => regions.map((r) => {
       const leaf = !!r.label && !r.children.length;
       const role = r.role || "group";
-      const name = ` aria-label="${escapeMarkup(r.label || `${r.shape} region`)}"`;
+      const presentation = role === "presentation";
+      const name = presentation ? "" : ` aria-label="${escapeMarkup(r.label || `${r.shape} region`)}"`;
+      const focus = presentation ? "" : ' tabindex="0"';
       const level = role === "heading" ? ` aria-level="${Math.min(depth + 1, 6)}"` : "";
       const style = `left:${r.x * 100}%;top:${r.y * 100}%;width:${r.w * 100}%;height:${r.h * 100}%;--color:${depthColor(depth)};--radius:${r.shape === "circle" ? "50%" : "2px"}`;
-      const label = r.label ? `<span class="anno-label"${leaf ? "" : ' aria-hidden="true"'}>${escapeMarkup(r.label)}</span>` : "";
-      return `<div class="anno-region" data-anno-region="${escapeMarkup(r.shape)}" data-anno-level="${depth + 1}" role="${escapeMarkup(role)}"${name}${level} tabindex="0" style="${style}">${label}${regionHTML(r.children, depth + 1)}</div>`;
+      const label = r.label ? `<span class="anno-label"${leaf || presentation ? "" : ' aria-hidden="true"'}>${escapeMarkup(r.label)}</span>` : "";
+      return `<div class="anno-region" data-anno-region="${escapeMarkup(r.shape)}" data-anno-level="${depth + 1}" role="${escapeMarkup(role)}"${name}${level}${focus} style="${style}">${label}${regionHTML(r.children, depth + 1)}</div>`;
     }).join("");
     const content = visuals.map(({ layer, width, height }) => {
       const url = imageURL(layer);
