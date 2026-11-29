@@ -1,0 +1,53 @@
+{
+  "page": "https://es-d-99281047120261201-01a20af8-4c72-762c-bb99-23c6ccb3eba8.codepen.dev/",
+  "title": "Pen",
+  "images": [
+    {
+      "src": "#svg1",
+      "tag": "svg",
+      "regions": [
+        {
+          "shape": "rect",
+          "role": "region",
+          "x": 0.3122,
+          "y": 0.0276,
+          "w": 0.3811,
+          "h": 0.3768,
+          "label": "top of the frame",
+          "children": [
+            {
+              "shape": "rect",
+              "role": "heading",
+              "x": 0.0115,
+              "y": 0.0142,
+              "w": 0.9742,
+              "h": 0.9669,
+              "label": "two eyes blink",
+              "children": []
+            },
+            {
+              "shape": "rect",
+              "role": "presentation",
+              "x": 0.0244,
+              "y": 0.452,
+              "w": 0.9613,
+              "h": 0.4681,
+              "label": "eyes open",
+              "children": []
+            },
+            {
+              "shape": "rect",
+              "role": "presentation",
+              "x": 0.0215,
+              "y": 0.0265,
+              "w": 0.9584,
+              "h": 0.4184,
+              "label": "eyes closed",
+              "children": []
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
