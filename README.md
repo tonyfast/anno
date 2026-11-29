@@ -80,6 +80,8 @@ Annotations you draw are saved in your own browser, so to let other people read 
 
 Entries are matched to the page's images by their exported `src` (containers by `container:<css path>`); reused data must reference matching elements on the new page. Targets with published regions are attached automatically; unrelated images are not. The supported input is anno's own JSON, not COCO JSON or other export formats. Reading mode prefers published data; edit mode prefers that browser's saved annotations, then published data.
 
+Region coordinates are fractions of their parent. For inline SVGs with a `viewBox`, they are relative to the rendered viewBox, not any surrounding letterboxing, so annotations follow the artwork as the SVG resizes. Cropped viewBoxes are clipped to the SVG viewport. Annotations made with older versions on an already letterboxed SVG may need to be adjusted and exported again; those older coordinates were relative to the entire SVG element. Rotated or skewed SVGs still use the element's bounding box.
+
 ## Use
 
 - Click **⌖ Pick** and choose an image or another element, then drag on it to draw a region. Drawing inside a region nests the new one.

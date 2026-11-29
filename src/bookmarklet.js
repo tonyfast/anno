@@ -334,6 +334,23 @@
     return p || document.body;
   };
 
+  // SVG artwork can be letterboxed or cropped within its viewport by preserveAspectRatio.
+  const annotationBox = (img) => {
+    const viewport = img.getBoundingClientRect();
+    const viewportBox = () => ({ left: viewport.left, top: viewport.top, width: viewport.width, height: viewport.height, clip: "" });
+    if (img.tagName.toLowerCase() !== "svg" || !img.hasAttribute("viewBox")) return viewportBox();
+    const box = img.viewBox.baseVal;
+    const matrix = img.getScreenCTM();
+    if (!matrix || !box.width || !box.height || matrix.b || matrix.c || matrix.a <= 0 || matrix.d <= 0) {
+      return viewportBox();
+    }
+    const left = matrix.e + box.x * matrix.a, top = matrix.f + box.y * matrix.d;
+    const width = box.width * matrix.a, height = box.height * matrix.d;
+    const inset = (distance, size) => `${Math.max(0, Math.min(100, 100 * distance / size))}%`;
+    const clip = `inset(${inset(viewport.top - top, height)} ${inset(left + width - viewport.right, width)} ${inset(top + height - viewport.bottom, height)} ${inset(viewport.left - left, width)})`;
+    return { left, top, width, height, clip };
+  };
+
   const createLayer = (img, ident) => {
     // A container hosts its own overlay and covers all of its content (including scrolled content);
     // an image-like element gets an overlay on top of it, hosted by its parent.
@@ -368,19 +385,24 @@
         css(layer, { left: "0px", top: "0px", width: `${w}px`, height: `${h}px` });
         return;
       }
-      const ir = img.getBoundingClientRect();
+      const ir = annotationBox(img);
       const pr = parent.getBoundingClientRect();
       css(layer, {
         left: `${ir.left - pr.left - parent.clientLeft + parent.scrollLeft}px`,
         top: `${ir.top - pr.top - parent.clientTop + parent.scrollTop}px`,
         width: `${ir.width}px`,
         height: `${ir.height}px`,
+        clipPath: ir.clip,
       });
     };
     place();
     state.observer = new ResizeObserver(place);
     state.observer.observe(img);
     if (parent !== img) state.observer.observe(parent);
+    if (state.tag === "svg") {
+      state.svgObserver = new MutationObserver(place);
+      state.svgObserver.observe(img, { attributes: true, attributeFilter: ["viewBox", "preserveAspectRatio"] });
+    }
 
     // Read a CSS-resized shape back into the model (as fractions of its parent).
     const watchResize = (region, node, host) => {
@@ -2311,6 +2333,7 @@
     toolbarObserver.disconnect();
     layers.forEach((l) => {
       l.observer.disconnect();
+      l.svgObserver?.disconnect();
       l.layer.remove();
       if (l.restorePosition) l.restorePosition.style.position = "";
     });
@@ -2537,6 +2560,7 @@
 
   const detachLayer = (l) => {
     l.observer.disconnect();
+    l.svgObserver?.disconnect();
     l.shapeObserver?.disconnect();
     l.layer.remove();
     if (l.restorePosition) l.restorePosition.style.position = "";
