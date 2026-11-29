@@ -1,5 +1,5 @@
 // anno: a semantic annotation layer over images, comics, and visualizations.
-// Each image gets an overlay layer appended to its parent container. Nested
+// Selected elements get an overlay layer. Nested
 // rectangular and elliptical regions are drawn on the layer and labelled.
 (async () => {
   const KEY = "__anno__";
@@ -34,7 +34,6 @@
 
   const MIN_PX = 8;
   const MAX_LEVEL = 6;
-  const MIN_IMG = 80;
   const COLORS = ["#e63946", "#2a9d8f", "#f4a261", "#457b9d", "#8e44ad", "#d4a017"];
   // Everything is stored per page (URL without the #fragment), and per element within the page.
   const pageKey = location.href.split("#")[0];
@@ -171,13 +170,15 @@
   addEventListener("pagehide", flushOnHide);
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") storage.flush(); });
 
-  // A stable id for each element: its source URL, else its id, else its tag. Repeats get a
-  // numeric suffix so two elements on one page never share a saved record.
-  const idCounts = new Map();
+  // Repeated sources are numbered in document order, independently of selection order.
+  const replacedSelector = "img,svg,canvas,video,iframe,object,embed,input,textarea,select,table,thead,tbody,tfoot,tr,colgroup";
+  const idBase = (node) => node.currentSrc || node.src || (node.id ? `#${node.id}` : node.tagName.toLowerCase());
   const stableId = (node) => {
-    const base = node.currentSrc || node.src || (node.id ? `#${node.id}` : node.tagName.toLowerCase());
-    const n = idCounts.get(base) || 0;
-    idCounts.set(base, n + 1);
+    const base = idBase(node);
+    const candidates = [...document.querySelectorAll(replacedSelector)].filter((n) =>
+      !n.closest("[data-anno-layer], [data-anno-toolbar], [data-anno-reader]") && idBase(n) === base);
+    const n = candidates.indexOf(node);
+    if (n < 0) throw new Error("Cannot identify a detached annotation target.");
     return { id: n ? `${base}~${n}` : base, legacy: node.currentSrc || node.src || node.id || "element" };
   };
 
@@ -955,11 +956,23 @@
   };
 
   const exportVisual = (format) => {
-    const visuals = visualLayers(), svg = svgFor(visuals);
-    if (format === "svg") return { text: `<?xml version="1.0" encoding="utf-8"?>\n${svg}`, filename: "anno.svg", type: "image/svg+xml" };
-    const list = (regions) => `<ul>${regions.map((r) => `<li>${escapeMarkup(r.label || `${r.shape} region`)} <small>(${escapeMarkup(r.role || "group")}, ${escapeMarkup(r.shape)})</small>${r.children.length ? list(r.children) : ""}</li>`).join("")}</ul>`;
-    const outline = visuals.map(({ layer }) => `<section><h2>${escapeMarkup(layer.name)}</h2>${list(layer.root.children)}</section>`).join("");
-    const text = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeMarkup(document.title || "Annotations")}</title><style>body{font:16px/1.5 system-ui,sans-serif;max-width:70rem;margin:auto;padding:1rem}svg{max-width:100%;height:auto}small{color:#555}</style></head><body><h1>${escapeMarkup(document.title || "Annotations")}</h1><p>Annotations from ${escapeMarkup(location.href)}. Image backgrounds refer to their original URLs; non-image layers are shown as blank boxes.</p>${svg}<h2>Annotation outline</h2>${outline}</body></html>`;
+    const visuals = visualLayers().filter(({ layer }) => layer.root.children.length);
+    if (format === "svg") return { text: `<?xml version="1.0" encoding="utf-8"?>\n${svgFor(visuals)}`, filename: "anno.svg", type: "image/svg+xml" };
+    const regionHTML = (regions, depth) => regions.map((r) => {
+      const leaf = !!r.label && !r.children.length;
+      const role = r.role || "group";
+      const name = ` aria-label="${escapeMarkup(r.label || `${r.shape} region`)}"`;
+      const level = role === "heading" ? ` aria-level="${Math.min(depth + 1, 6)}"` : "";
+      const style = `left:${r.x * 100}%;top:${r.y * 100}%;width:${r.w * 100}%;height:${r.h * 100}%;--color:${depthColor(depth)};--radius:${r.shape === "circle" ? "50%" : "2px"}`;
+      const label = r.label ? `<span class="anno-label"${leaf ? "" : ' aria-hidden="true"'}>${escapeMarkup(r.label)}</span>` : "";
+      return `<div class="anno-region" data-anno-region="${escapeMarkup(r.shape)}" data-anno-level="${depth + 1}" role="${escapeMarkup(role)}"${name}${level} tabindex="0" style="${style}">${label}${regionHTML(r.children, depth + 1)}</div>`;
+    }).join("");
+    const content = visuals.map(({ layer, width, height }) => {
+      const url = imageURL(layer);
+      const background = url ? `<img class="anno-background" src="${escapeMarkup(url)}" alt="" aria-hidden="true">` : "";
+      return `<div class="anno-layer" style="width:${number(width)}px;height:${number(height)}px">${background}${regionHTML(layer.root.children, 0)}</div>`;
+    }).join("");
+    const text = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeMarkup(document.title || "Annotations")}</title><style>body{margin:1rem;font:12px/1.4 system-ui,sans-serif}.anno-layer{position:relative;background:#eee;margin-bottom:1rem}.anno-background{position:absolute;width:100%;height:100%;inset:0}.anno-region{position:absolute;box-sizing:border-box;box-shadow:inset 0 0 0 2px var(--color);border-radius:var(--radius)}.anno-label{position:absolute;left:0;top:0;box-sizing:border-box;max-width:100%;max-height:100%;overflow:hidden;overflow-wrap:anywhere;white-space:pre-wrap;padding:1px 6px;color:#fff;background:var(--color)}</style></head><body>${content}</body></html>`;
     return { text, filename: "anno.html", type: "text/html" };
   };
 
@@ -2522,14 +2535,14 @@
   };
   const togglePick = () => (pick ? stopPick() : startPick());
 
-  const targets = [...document.querySelectorAll("img, svg, canvas, video")].filter((n) => {
-    const r = n.getBoundingClientRect();
-    return r.width >= MIN_IMG && r.height >= MIN_IMG && !n.closest("[data-anno-layer], [data-anno-toolbar]");
+  // Attach only explicit targets: markup, published annotations, or previous picks.
+  document.querySelectorAll("[data-anno], [data-anno-regions]").forEach((n) => {
+    if (!n.closest("[data-anno-layer], [data-anno-toolbar], [data-anno-reader]")) attach(n, false);
   });
-  targets.forEach((img) => attach(img, false));
-  // Any element marked data-anno is a container to annotate, and so is any container picked on an earlier visit.
-  document.querySelectorAll("[data-anno]").forEach((n) => {
-    if (!n.closest("[data-anno-layer], [data-anno-toolbar]")) attach(n, false);
+  document.querySelectorAll(replacedSelector).forEach((n) => {
+    if (n.closest("[data-anno-layer], [data-anno-toolbar], [data-anno-reader]") || layers.some((l) => l.img === n)) return;
+    const regions = publishedRegions(identFor(n));
+    if (Array.isArray(regions) && regions.length) attach(n, false);
   });
   for (const selector of readPicked()) {
     try {

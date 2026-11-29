@@ -52,7 +52,21 @@ test("vision exports reject duplicate filenames and omit distorted image boxes",
   assert.throws(() => helpers([makeImage()], { objectFit: "scale-down" }).exportVision("cvat"), /No annotated images/);
 });
 
-test("HTML and SVG retain nested labels and escape markup", () => {
+test("HTML exports the nested region roles, labels and heading levels without extra semantic outlines", () => {
+  const heading = { shape: "rect", role: "heading", label: "Heading", x: 0, y: 0, w: 1, h: 1, children: [] };
+  const image = makeImage();
+  image.root = { children: [{ ...region, children: [...region.children, heading] }] };
+  const { exportVisual } = helpers([image, makeContainer()]);
+  const html = exportVisual("html").text;
+  assert.match(html, /data-anno-level="1" role="figure" aria-label="Parent &amp; &lt;A&gt;"/);
+  assert.match(html, /<span class="anno-label" aria-hidden="true">Parent &amp; &lt;A&gt;<\/span><div class="anno-region" data-anno-region="circle" data-anno-level="2" role="note" aria-label="Child" tabindex="0"/);
+  assert.match(html, /role="heading" aria-label="Heading" aria-level="2" tabindex="0"/);
+  assert.match(html, /<span class="anno-label">Child<\/span>/);
+  assert.doesNotMatch(html, /<svg|<ul|<section|<h[1-6]/);
+  assert.match(html, /<img class="anno-background"[^>]+alt="" aria-hidden="true">/);
+});
+
+test("SVG retains nested labels and escapes markup", () => {
   const { exportVisual } = helpers([makeImage(), makeContainer()]);
   const svg = exportVisual("svg").text;
   assert.match(svg, /<rect/);
@@ -60,8 +74,12 @@ test("HTML and SVG retain nested labels and escape markup", () => {
   assert.match(svg, /<text/);
   assert.match(svg, /Parent &amp; &lt;A&gt;/);
   assert.match(svg, /aria-label="Child"/);
-  const html = exportVisual("html").text;
-  assert.match(html, /<h2>Annotation outline<\/h2>/);
-  assert.match(html, /Parent &amp; &lt;A&gt;.*<ul><li>Child/);
-  assert.match(html, /<h2>Container<\/h2>/);
+});
+
+test("HTML and SVG do not include unannotated layers", () => {
+  const image = makeImage();
+  image.root = { children: [] };
+  const { exportVisual } = helpers([image, makeContainer()]);
+  assert.doesNotMatch(exportVisual("html").text, /fixture\.png/);
+  assert.doesNotMatch(exportVisual("svg").text, /fixture\.png/);
 });
