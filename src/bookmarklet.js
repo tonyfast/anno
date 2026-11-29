@@ -975,7 +975,7 @@
       const leaf = !!r.label && !r.children.length;
       const role = r.role || "group";
       const presentation = role === "presentation";
-      const name = presentation ? "" : ` aria-label="${escapeMarkup(r.label || `${r.shape} region`)}"`;
+      const name = presentation || leaf ? "" : ` aria-label="${escapeMarkup(r.label || `${r.shape} region`)}"`;
       const focus = presentation ? "" : ' tabindex="0"';
       const level = role === "heading" ? ` aria-level="${Math.min(depth + 1, 6)}"` : "";
       const style = `left:${r.x * 100}%;top:${r.y * 100}%;width:${r.w * 100}%;height:${r.h * 100}%;--color:${depthColor(depth)};--radius:${r.shape === "circle" ? "50%" : "2px"}`;
@@ -987,21 +987,65 @@
       const background = url ? `<img class="anno-background" src="${escapeMarkup(url)}" alt="" aria-hidden="true">` : "";
       return `<div class="anno-layer" style="aspect-ratio:${number(width)} / ${number(height)}">${background}${regionHTML(layer.root.children, 0)}</div>`;
     }).join("");
-    const text = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeMarkup(document.title || "Annotations")}</title><style>body{margin:1rem;font:12px/1.4 system-ui,sans-serif}.anno-layer{position:relative;width:100%;background:#eee;margin-bottom:1rem}.anno-background{position:absolute;width:100%;height:100%;inset:0}.anno-region{position:absolute;box-sizing:border-box;box-shadow:inset 0 0 0 2px var(--color);border-radius:var(--radius)}.anno-label{position:absolute;left:0;top:0;box-sizing:border-box;max-width:100%;max-height:100%;overflow:hidden;overflow-wrap:anywhere;white-space:pre-wrap;padding:1px 6px;color:#fff;background:var(--color)}</style></head><body>${content}</body></html>`;
+    const text = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeMarkup(document.title || "Annotations")}</title><style>body{margin:1rem;font:12px/1.4 system-ui,sans-serif}.anno-layer{position:relative;width:100%;background:#eee;margin-bottom:1rem}.anno-background{position:absolute;width:100%;height:100%;inset:0}.anno-region{position:absolute;box-sizing:border-box;box-shadow:inset 0 0 0 2px var(--color);border-radius:var(--radius)}.anno-label{position:absolute;left:0;top:0;box-sizing:border-box;max-width:100%;max-height:100%;overflow:hidden;overflow-wrap:anywhere;white-space:pre-wrap;padding:1px 6px;color:#fff;background:var(--color)}@media (forced-colors:active){.anno-region{box-shadow:none;outline:2px solid CanvasText;outline-offset:-2px}}</style></head><body>${content}</body></html>`;
     return { text, filename: "anno.html", type: "text/html" };
   };
 
-  const downloadExport = (format) => {
+  const prepareExport = (format) => {
     const result = format === "json"
       ? { text: JSON.stringify(exportAll(), null, 2), filename: "anno.json", type: "application/json" }
       : format === "coco" || format === "cvat" ? exportVision(format) : exportVisual(format);
-    if (result.omitted?.length && !confirm(`These annotated layers cannot be represented accurately in ${format.toUpperCase()} and will be omitted:\n\n${result.omitted.join("\n")}\n\nExport the remaining images?`)) return;
+    if (result.omitted?.length && !confirm(`These annotated layers cannot be represented accurately in ${format.toUpperCase()} and will be omitted:\n\n${result.omitted.join("\n")}\n\nExport the remaining images?`)) return null;
+    return result;
+  };
+  const exportDataURI = (result) => `data:${result.type};charset=utf-8,${encodeURIComponent(result.text)}`;
+  const downloadExport = (result) => {
     const url = URL.createObjectURL(new Blob([result.text], { type: `${result.type};charset=utf-8` }));
     const link = el("a", { href: url, download: result.filename });
     document.body.appendChild(link);
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  const exportOptions = `<option value="html">HTML</option><option value="json">JSON</option>
+    <option value="coco">COCO JSON</option><option value="cvat">CVAT XML</option><option value="svg">SVG</option>`;
+  const exportControls = `<select aria-label="Export format" data-export-format>${exportOptions}</select>
+    <button type="button" data-export-action="download" title="Download the selected export">Export</button>
+    <button type="button" data-export-action="copy" title="Copy the selected export as a data URI">Copy data URI</button>`;
+  const exportFallback = `<div data-export-fallback hidden><label>Clipboard unavailable. Select and copy the data URI:
+    <textarea data-export-uri readonly aria-label="Export data URI"></textarea></label></div>`;
+  const handleExport = (root, button) => {
+    try {
+      const result = prepareExport(root.querySelector("[data-export-format]").value);
+      if (!result) return;
+      if (button.dataset.exportAction === "download") return downloadExport(result);
+      const uri = exportDataURI(result);
+      const fallback = root.querySelector("[data-export-fallback]");
+      const field = root.querySelector("[data-export-uri]");
+      fallback.hidden = true;
+      field.value = "";
+      const failed = (error) => {
+        console.error("anno: could not copy the export data URI:", error);
+        field.value = uri;
+        fallback.hidden = false;
+        field.focus();
+        field.select();
+      };
+      if (!navigator.clipboard?.writeText) return failed(new Error("Clipboard API unavailable"));
+      let copy;
+      try {
+        copy = navigator.clipboard.writeText(uri);
+      } catch (error) {
+        return failed(error);
+      }
+      Promise.resolve(copy).then(() => {
+        button.textContent = "Copied!";
+        setTimeout(() => { button.textContent = "Copy data URI"; }, 1200);
+      }, failed);
+    } catch (error) {
+      console.error("anno export failed:", error);
+      alert(`anno: export failed: ${error.message}`);
+    }
   };
 
   // Toolbar lives in a shadow root so page styles can't affect it.
@@ -1037,6 +1081,9 @@
       th { position:sticky; top:0; background:#333; color:#aaa; font-weight:600 }
       input, select, textarea { font:inherit; color:#eee; background:#111; border:1px solid #555;
                       border-radius:4px; padding:2px 4px; box-sizing:border-box }
+      [data-export-fallback] { padding:6px; color:#eee }
+      [data-export-fallback] textarea { display:block; width:100%; min-height:5em }
+      [data-export-fallback][hidden] { display:none }
       input:focus, select:focus, textarea:focus { outline:2px solid #2a9d8f; border-color:transparent }
       textarea[name="label"] { width:110px; min-height:24px; resize:vertical; display:block }
       input[type="number"] { width:54px }
@@ -1136,17 +1183,13 @@
       <button data-act="redo" title="Redo (Ctrl/Cmd+Shift+Z)" aria-label="Redo" disabled>↷</button>
       <button data-act="delete" title="Delete selected region (Del)">🗑</button>
       <button data-act="copy" title="Copy annotations as JSON">Copy JSON</button>
-      <select aria-label="Export format" data-export-format>
-        <option value="html">HTML</option><option value="json">JSON</option>
-        <option value="coco">COCO JSON</option><option value="cvat">CVAT XML</option>
-        <option value="svg">SVG</option>
-      </select>
-      <button data-act="export" title="Download annotations in the selected format">Export</button>
+      ${exportControls}
       <button data-act="read" title="Reading mode: hide the editing tools and just read the annotations">👓 Read</button>
       <button data-act="hide" title="Show/hide layers">👁</button>
       <button data-act="close" title="Remove anno">✕</button>
     </div>
     <div class="panel">
+      ${exportFallback}
       <form aria-label="Annotated regions" autocomplete="off">
         <table>
           <thead><tr><th class="pick"></th><th class="img">Layer</th><th title="Nesting depth: 1 = top level">Level</th><th>Shape</th><th title="ARIA role of the region">Role</th><th>Label</th>
@@ -2037,6 +2080,7 @@
   shadow.addEventListener("click", (e) => {
     const b = e.target.closest("button");
     if (!b) return;
+    if (b.dataset.exportAction) return handleExport(shadow, b);
     if (b.dataset.tool) {
       tool = b.dataset.tool;
       shadow.querySelectorAll("[data-tool]").forEach((t) => t.setAttribute("aria-pressed", String(t === b)));
@@ -2046,14 +2090,6 @@
     else if (b.dataset.act === "undo") undo();
     else if (b.dataset.act === "redo") redo();
     else if (b.dataset.act === "delete") removeSelected();
-    else if (b.dataset.act === "export") {
-      try {
-        downloadExport(shadow.querySelector("[data-export-format]").value);
-      } catch (error) {
-        console.error("anno export failed:", error);
-        alert(`anno: export failed: ${error.message}`);
-      }
-    }
     else if (b.dataset.act === "copy") {
       const json = JSON.stringify(exportAll(), null, 2);
       Promise.resolve()
@@ -2272,6 +2308,10 @@
       button:hover { background:#555 }
       button:focus-visible { outline:2px solid #2a9d8f }
       button[aria-pressed="true"], button[aria-expanded="true"] { background:#2a9d8f; color:#fff }
+      select, textarea { font:inherit; color:#eee; background:#111; border:1px solid #555; border-radius:4px; padding:2px 4px; box-sizing:border-box }
+      [data-export-fallback] { padding:6px 8px }
+      [data-export-fallback] textarea { display:block; width:100%; min-height:5em }
+      [data-export-fallback][hidden] { display:none }
       .rlist { max-height:40vh; overflow:auto; padding:2px 8px 8px; border-top:1px solid #333 }
       .rlist[hidden] { display:none }
       .rlist ul { list-style:none; margin:0; padding:0 0 0 14px; border-left:2px solid #555 }
@@ -2287,10 +2327,12 @@
         <span class="rtitle">anno</span>
         <span class="rstatus">Hover, tap or Tab to a shape to read its annotation.</span>
         <button type="button" data-r="contents" aria-expanded="false" aria-controls="rlist">☰ Contents</button>
+        ${exportControls}
         <button type="button" data-r="hide" aria-pressed="false" title="Hide the annotations to use the page underneath">Hide</button>
         <button type="button" data-r="edit" title="Back to the editing tools">✎ Edit</button>
         <button type="button" data-r="close" aria-label="Close anno" title="Close anno">✕</button>
       </div>
+      ${exportFallback}
       <div class="rlist" id="rlist" hidden></div>
       <div class="sr" role="status" aria-live="polite"></div>
     </div>`;
@@ -2377,6 +2419,7 @@
   rshadow.addEventListener("click", (e) => {
     const b = e.target.closest("button");
     if (!b) return;
+    if (b.dataset.exportAction) return handleExport(rshadow, b);
     const region = listRegion.get(b);
     if (region) return goTo(region);
     if (b.dataset.r === "contents") {
@@ -2395,6 +2438,10 @@
       rcontents.focus();
     }
   });
+  const editExportFormat = shadow.querySelector("[data-export-format]");
+  const readExportFormat = rshadow.querySelector("[data-export-format]");
+  editExportFormat.addEventListener("change", () => { readExportFormat.value = editExportFormat.value; });
+  readExportFormat.addEventListener("change", () => { editExportFormat.value = readExportFormat.value; });
 
   // Switch the page between the editing tools and the reading interface.
   const applyMode = () => {

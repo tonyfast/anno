@@ -22,12 +22,17 @@ const makeContainer = () => ({
   img: { getBoundingClientRect: () => ({ width: 200, height: 120 }) },
   layer: { getBoundingClientRect: () => ({ width: 200, height: 120 }) },
 });
-const helpers = (layers, style = {}) => runInNewContext(`${source.slice(start, end)}
-  ({ exportVision, exportVisual, polygonFor })`, {
+const helpers = (layers, style = {}, clipboard = undefined) => runInNewContext(`${source.slice(start, end)}
+  ({ exportVision, exportVisual, polygonFor, prepareExport, exportDataURI, handleExport })`, {
   layers, URL, document: { title: "Test", baseURI: "https://example.test/" },
   location: { href: "https://example.test/" },
   getComputedStyle: () => ({ transform: "none", objectFit: "fill", ...style }),
   depthColor: () => "#123456",
+  exportAll: () => ({ title: "Test", images: [] }),
+  confirm: () => true,
+  navigator: { clipboard },
+  console: { error() {} },
+  alert: (message) => { throw new Error(message); },
 });
 
 test("COCO and CVAT flatten nested geometry in intrinsic image pixels", () => {
@@ -59,11 +64,12 @@ test("HTML exports the nested region roles, labels and heading levels without ex
   const { exportVisual } = helpers([image, makeContainer()]);
   const html = exportVisual("html").text;
   assert.match(html, /data-anno-level="1" role="figure" aria-label="Parent &amp; &lt;A&gt;"/);
-  assert.match(html, /<span class="anno-label" aria-hidden="true">Parent &amp; &lt;A&gt;<\/span><div class="anno-region" data-anno-region="circle" data-anno-level="2" role="note" aria-label="Child" tabindex="0"/);
-  assert.match(html, /role="heading" aria-label="Heading" aria-level="2" tabindex="0"/);
+  assert.match(html, /<span class="anno-label" aria-hidden="true">Parent &amp; &lt;A&gt;<\/span><div class="anno-region" data-anno-region="circle" data-anno-level="2" role="note" tabindex="0"/);
+  assert.match(html, /role="heading" aria-level="2" tabindex="0"/);
   assert.match(html, /<span class="anno-label">Child<\/span>/);
   assert.doesNotMatch(html, /<svg|<ul|<section|<h[1-6]/);
   assert.match(html, /<img class="anno-background"[^>]+alt="" aria-hidden="true">/);
+  assert.match(html, /@media \(forced-colors:active\)/);
 });
 
 test("HTML layers fill their parent while retaining their exported aspect ratio", () => {
@@ -102,7 +108,7 @@ test("HTML presentation regions have no conflicting ARIA name or focusability an
   }
   assert.match(html, /role="presentation"[^>]*><span class="anno-label">Parent &amp; &lt;A&gt;<\/span>/);
   assert.match(html, /role="presentation"[^>]*><span class="anno-label">Leaf &amp; label<\/span>/);
-  assert.match(html, /role="note" aria-label="Nested note" tabindex="0"/);
+  assert.match(html, /role="note" tabindex="0"[^>]*><span class="anno-label">Nested note<\/span>/);
 });
 
 test("HTML and SVG do not include unannotated layers", () => {
@@ -111,4 +117,53 @@ test("HTML and SVG do not include unannotated layers", () => {
   const { exportVisual } = helpers([image, makeContainer()]);
   assert.doesNotMatch(exportVisual("html").text, /fixture\.png/);
   assert.doesNotMatch(exportVisual("svg").text, /fixture\.png/);
+});
+
+test("data URIs round-trip the exact selected export, including Unicode", () => {
+  const image = makeImage();
+  image.root = { children: [{ ...region, label: "Café 🌞 & <tag>" }] };
+  const { prepareExport, exportDataURI } = helpers([image]);
+  for (const format of ["html", "json", "coco", "cvat", "svg"]) {
+    const result = prepareExport(format);
+    const uri = exportDataURI(result);
+    const prefix = `data:${result.type};charset=utf-8,`;
+    assert.ok(uri.startsWith(prefix), format);
+    assert.equal(decodeURIComponent(uri.slice(prefix.length)), result.text, format);
+  }
+});
+
+test("copy exposes a selectable data URI when the clipboard is unavailable", () => {
+  const { handleExport, prepareExport, exportDataURI } = helpers([makeImage()]);
+  const field = { value: "", focus() { this.focused = true; }, select() { this.selected = true; } };
+  const fallback = { hidden: true };
+  const controls = {
+    "[data-export-format]": { value: "html" },
+    "[data-export-fallback]": fallback,
+    "[data-export-uri]": field,
+  };
+  handleExport({ querySelector: (selector) => controls[selector] }, { dataset: { exportAction: "copy" } });
+  assert.equal(fallback.hidden, false);
+  assert.equal(field.focused, true);
+  assert.equal(field.selected, true);
+  assert.equal(field.value, exportDataURI(prepareExport("html")));
+});
+
+test("copy exposes a selectable data URI when clipboard writes throw or reject", async () => {
+  for (const clipboard of [
+    { writeText() { throw new Error("blocked"); } },
+    { writeText() { return Promise.reject(new Error("blocked")); } },
+  ]) {
+    const { handleExport } = helpers([makeImage()], {}, clipboard);
+    const field = { value: "", focus() {}, select() {} };
+    const fallback = { hidden: true };
+    const controls = {
+      "[data-export-format]": { value: "html" },
+      "[data-export-fallback]": fallback,
+      "[data-export-uri]": field,
+    };
+    handleExport({ querySelector: (selector) => controls[selector] }, { dataset: { exportAction: "copy" } });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(fallback.hidden, false);
+    assert.ok(field.value.startsWith("data:text/html;charset=utf-8,"));
+  }
 });
