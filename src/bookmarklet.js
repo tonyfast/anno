@@ -1086,6 +1086,11 @@
     <label>Annotation JSON URL <input data-import-url type="url" placeholder="https://example.com/annotations.json"></label>
     <button type="button" data-import-load>Load annotations</button>
     <div data-import-status role="status" aria-live="polite"></div>
+    <div data-import-reassign hidden>
+      <span data-import-pending></span>
+      <button type="button" data-import-pick>Reassign to element…</button>
+      <button type="button" data-import-skip>Skip</button>
+    </div>
     <div data-import-sources></div>
   </details>`;
   const handleExport = (root, button) => {
@@ -2624,6 +2629,49 @@
     container.append(title, list);
   });
 
+  let pendingImport = null;
+  const showPending = () => importPanels.forEach((root) => {
+    const box = root.querySelector("[data-import-reassign]");
+    box.hidden = !pendingImport;
+    if (pendingImport) root.querySelector("[data-import-pending]").textContent =
+      `Unmatched: ${pendingImport.entries[0].src} (${pendingImport.entries.length} remaining)`;
+  });
+  const applyEntries = (source, matches) => {
+    sessionSources.add(source);
+    let addedLayer = false;
+    for (const { node, regions } of matches) {
+      let layer = layers.find((item) => item.img === node);
+      if (!layer) { layer = attach(node, false); addedLayer = true; }
+      layer.root.children.push(...regions.map((region) => sessionRegion(normalize(region), source)));
+      layer.render();
+    }
+    stopPick();
+    if (addedLayer) layersChanged();
+    else record();
+    applyMode();
+    showImportSources();
+  };
+  const reassignPending = () => {
+    if (!pendingImport) return;
+    const { source, entries } = pendingImport;
+    stopPick();
+    importStatus(`Choose the element for ${entries[0].src}. Tap it, then confirm (Enter).`);
+    startPick((node) => {
+      const [entry, ...rest] = pendingImport.entries;
+      applyEntries(source, [{ node, regions: entry.regions }]);
+      pendingImport = rest.length ? { source, entries: rest } : null;
+      showPending();
+      importStatus(pendingImport ? `Reassigned ${entry.src}. ${rest.length} target(s) still unmatched.` : `Reassigned ${entry.src}. All targets placed.`);
+    });
+  };
+  const skipPending = () => {
+    if (!pendingImport) return;
+    const [entry, ...rest] = pendingImport.entries;
+    pendingImport = rest.length ? { source: pendingImport.source, entries: rest } : null;
+    showPending();
+    importStatus(`Skipped ${entry.src}.`);
+  };
+
   const importURL = async (input) => {
     if (importing) return;
     importing = true;
@@ -2650,23 +2698,16 @@
           if (node?.closest("[data-anno-layer], [data-anno-toolbar], [data-anno-reader]")) node = null;
         }
         if (node) matches.push({ node, regions: entry.regions });
-        else missing.push(entry.src);
+        else missing.push(entry);
       }
-      if (!matches.length) throw new Error(`No targets from this annotation match the page.${missing.length ? ` Missing: ${missing.join(", ")}.` : ""} Page layouts differ between desktop and mobile sites, so annotate on the same layout it was made on.`);
-      sessionSources.add(source);
-      let addedLayer = false;
-      for (const { node, regions } of matches) {
-        let layer = layers.find((item) => item.img === node);
-        if (!layer) { layer = attach(node, false); addedLayer = true; }
-        layer.root.children.push(...regions.map((region) => sessionRegion(normalize(region), source)));
-        layer.render();
+      const names = missing.map((entry) => entry.src).join(", ");
+      pendingImport = missing.length ? { source, entries: missing } : null;
+      showPending();
+      if (!matches.length) {
+        throw new Error(`No targets from this annotation match the page. Missing: ${names}. Page layouts differ between desktop and mobile sites; use "Reassign to element…" to choose where it belongs.`);
       }
-      stopPick();
-      if (addedLayer) layersChanged();
-      else record();
-      applyMode();
-      showImportSources();
-      importStatus(`Loaded ${matches.length} target(s). Imports and their edits last only for this session.${missing.length ? ` Unmatched targets: ${missing.join(", ")}` : ""}`);
+      applyEntries(source, matches);
+      importStatus(`Loaded ${matches.length} target(s). Imports and their edits last only for this session.${missing.length ? ` Unmatched targets: ${names}` : ""}`);
     } catch (error) {
       console.error("anno: could not import annotations:", error);
       importStatus(`Could not load annotations: ${error.message}`);
@@ -2678,6 +2719,8 @@
   importPanels.forEach((root) => {
     root.querySelector("[data-import-load]").addEventListener("click", () =>
       importURL(root.querySelector("[data-import-url]").value));
+    root.querySelector("[data-import-pick]").addEventListener("click", reassignPending);
+    root.querySelector("[data-import-skip]").addEventListener("click", skipPending);
   });
 
   const detachLayer = (l) => {
@@ -2701,7 +2744,7 @@
     shadow.querySelector('[data-act="pick"]')?.setAttribute("aria-pressed", "false");
   };
 
-  const startPick = () => {
+  const startPick = (onPick) => {
     if (pick) return;
     const box = el("div", { "data-anno-pick": "" }, {
       position: "fixed", zIndex: 2147483646, pointerEvents: "none", boxSizing: "border-box",
@@ -2776,8 +2819,9 @@
     const confirmPick = () => {
       const node = current();
       if (!node) return;
-      if (layers.some((l) => l.img === node)) return draw();
+      if (!onPick && layers.some((l) => l.img === node)) return draw();
       stopPick();
+      if (onPick) return onPick(node);
       const layer = attach(node, true);
       writePicked();
       layersChanged();
