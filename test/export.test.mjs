@@ -1,19 +1,14 @@
-import { readFileSync } from "node:fs";
-import { runInNewContext } from "node:vm";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-
-const source = readFileSync(new URL("../src/bookmarklet.js", import.meta.url), "utf8");
-const start = source.indexOf("  const escapeMarkup =");
-const end = source.indexOf("  // Toolbar lives in a shadow root", start);
-assert.ok(start >= 0 && end > start, "export code is present");
+import { layers as sharedLayers } from "../src/state.js";
+import * as exporters from "../src/export.js";
 
 const region = {
   shape: "rect", role: "figure", label: "Parent & <A>", x: 0.1, y: 0.2, w: 0.5, h: 0.6,
   children: [{ shape: "circle", role: "note", label: "Child", x: 0.2, y: 0.25, w: 0.5, h: 0.5, children: [] }],
 };
 const makeImage = (src = "https://example.test/fixture.png") => ({
-  tag: "img", name: src, root: { children: [region] },
+  tag: "img", name: src, src, root: { children: [region] },
   img: { src, naturalWidth: 200, naturalHeight: 100, getBoundingClientRect: () => ({ width: 400, height: 200 }) },
   layer: { getBoundingClientRect: () => ({ width: 400, height: 200 }) },
 });
@@ -22,18 +17,19 @@ const makeContainer = () => ({
   img: { getBoundingClientRect: () => ({ width: 200, height: 120 }) },
   layer: { getBoundingClientRect: () => ({ width: 200, height: 120 }) },
 });
-const helpers = (layers, style = {}, clipboard = undefined) => runInNewContext(`${source.slice(start, end)}
-  ({ exportVision, exportVisual, polygonFor, prepareExport, exportDataURI, handleExport })`, {
-  layers, URL, document: { title: "Test", baseURI: "https://example.test/" },
-  location: { href: "https://example.test/" },
-  getComputedStyle: () => ({ transform: "none", objectFit: "fill", ...style }),
-  depthColor: () => "#123456",
-  exportAll: () => ({ title: "Test", images: [] }),
-  confirm: () => true,
-  navigator: { clipboard },
-  console: { error() {} },
-  alert: (message) => { throw new Error(message); },
-});
+const helpers = (layers, style = {}, clipboard = undefined) => {
+  sharedLayers.splice(0, sharedLayers.length, ...layers);
+  Object.assign(globalThis, {
+    document: { title: "Test", baseURI: "https://example.test/" },
+    location: { href: "https://example.test/" },
+    getComputedStyle: () => ({ transform: "none", objectFit: "fill", ...style }),
+    confirm: () => true,
+    alert: (message) => { throw new Error(message); },
+  });
+  Object.defineProperty(globalThis, "navigator", { value: { clipboard }, configurable: true });
+  console.error = () => {};
+  return exporters;
+};
 
 test("COCO and CVAT flatten nested geometry in intrinsic image pixels", () => {
   const { exportVision } = helpers([makeImage(), makeContainer()]);

@@ -1,6 +1,25 @@
 // anno: a semantic annotation layer over images, comics, and visualizations.
 // Selected elements get an overlay layer. Nested
 // rectangular and elliptical regions are drawn on the layer and labelled.
+import { MIN_PX, MAX_LEVEL, NEW_REGION_ROLE, editingFontSize, COLORS, depthColor } from "./constants.js";
+import { css, el, markCurrent, pct, describeEl } from "./dom.js";
+import { ROLE_GROUPS, ROLES, fillRoleSelect, roleOptions } from "./roles.js";
+import {
+  insideRegion, cleanTags, normalize, sessionSources, sessionRegion, persistentRegions, heightOf, contains, strip,
+} from "./model.js";
+import {
+  replacedSelector, idBase, stableId, NO_CHILDREN, isReplaced, cssPath, selectorsFor, candidateNode, entryNode,
+  identFor, containerFor, annotationBox,
+} from "./targets.js";
+import { loadPublished } from "./published.js";
+import { createStorage } from "./storage.js";
+import { layers } from "./state.js";
+import {
+  exportAll, escapeMarkup, number, imageURL, walkBoxes, polygonFor, imageDataset, exportVision, visualLayers, svgFor,
+  exportVisual, prepareExport, exportDataURI, downloadExport, exportControls, exportFallback, handleExport,
+} from "./export.js";
+import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.js";
+
 (async () => {
   const KEY = "__anno__";
   if (window[KEY]) return window[KEY].toggle();
@@ -20,171 +39,13 @@
 
   // Visible keyboard focus for regions (they sit in the page, outside the toolbar's shadow root).
   const focusStyle = document.createElement("style");
-  focusStyle.textContent =
-    "[data-anno-region]:focus{outline:none}" +
-    "[data-anno-region]:focus-visible{outline:3px solid #fff;outline-offset:-3px;box-shadow:0 0 0 2px #000}" +
-    // Reading mode: labels appear on hover, keyboard focus or tap (pin); the shape is lightly highlighted.
-    "[data-anno-reading] [data-anno-region]:hover>[data-anno-label]:not([data-empty])," +
-    "[data-anno-reading] [data-anno-region]:focus-within>[data-anno-label]:not([data-empty])," +
-    "[data-anno-reading] [data-anno-pinned]>[data-anno-label]:not([data-empty]){display:block!important;opacity:1!important}" +
-    "[data-anno-reading] [data-anno-region]:hover>[data-anno-shape]," +
-    "[data-anno-reading] [data-anno-region]:focus>[data-anno-shape]," +
-    "[data-anno-reading] [data-anno-pinned]>[data-anno-shape]{background:rgba(255,255,255,.22)!important}" +
-    // Forced-colors / high-contrast modes drop box-shadows, so draw outlines instead.
-    "@media (forced-colors:active){[data-anno-shape]{box-shadow:none!important;outline:2px solid CanvasText;outline-offset:-2px}}";
+  focusStyle.textContent = focusCSS;
   document.head.appendChild(focusStyle);
 
-  const MIN_PX = 8;
-  const MAX_LEVEL = 6;
-  const NEW_REGION_ROLE = "presentation";
-  const editingFontSize = (toolbarWidth, viewportWidth) => 12 * Math.min(2, Math.max(1, viewportWidth / (2 * toolbarWidth)));
-  const COLORS = ["#e63946", "#2a9d8f", "#f4a261", "#457b9d", "#8e44ad", "#d4a017"];
   // Everything is stored per page (URL without the #fragment), and per element within the page.
   const pageKey = location.href.split("#")[0];
-  const storeKey = (id) => `anno:${pageKey}|${id}`;
-  const historyKey = `anno:history:${pageKey}`;
-
-  // ---- Storage: IndexedDB, one record per page+container (regions), plus per-page history and
-  // picked containers. Older versions used localStorage, which is read once and migrated.
-  // If IndexedDB is unavailable, everything falls back to localStorage. ----
-  const storage = (() => {
-    const DB = "anno", STORE = "records";
-    const cache = new Map();      // "kind|id" -> data
-    const pending = new Map();    // "kind|id" -> record waiting to be written
-    let db = null;
-    let timer = 0;
-    let frozen = false;
-    const recordKey = (kind, id) => `${pageKey}|${kind}|${id}`;
-    const clone = (v) => JSON.parse(JSON.stringify(v));
-
-    const open = () => new Promise((resolve) => {
-      let settled = false;
-      const done = (v) => { if (!settled) { settled = true; resolve(v); } };
-      try {
-        const req = indexedDB.open(DB, 1);
-        req.onupgradeneeded = () => {
-          const store = req.result.createObjectStore(STORE, { keyPath: "key" });
-          store.createIndex("page", "page");
-        };
-        req.onsuccess = () => done(req.result);
-        req.onerror = () => done(null);
-        req.onblocked = () => done(null);
-        setTimeout(() => done(null), 2000);
-      } catch {
-        done(null);
-      }
-    });
-
-    const init = async () => {
-      db = await open();
-      if (!db) return;
-      try {
-        const rows = await new Promise((resolve, reject) => {
-          const req = db.transaction(STORE).objectStore(STORE).index("page").getAll(IDBKeyRange.only(pageKey));
-          req.onsuccess = () => resolve(req.result);
-          req.onerror = () => reject(req.error);
-        });
-        for (const row of rows) cache.set(`${row.kind}|${row.id}`, row.data);
-      } catch {
-        db = null;
-      }
-    };
-
-    const flush = () => {
-      clearTimeout(timer);
-      timer = 0;
-      if (!db || !pending.size || frozen) return;
-      const rows = [...pending.values()];
-      pending.clear();
-      try {
-        const tx = db.transaction(STORE, "readwrite");
-        const store = tx.objectStore(STORE);
-        rows.forEach((row) => store.put(row));
-      } catch {}
-    };
-
-    const legacyRead = (key) => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
-
-    return {
-      init,
-      flush,
-      get mode() { return db ? "indexeddb" : "localstorage"; },
-      // `legacy` lists old localStorage keys to migrate from when there is no saved record yet.
-      get(kind, id, legacy = []) {
-        const key = `${kind}|${id}`;
-        if (cache.has(key)) return clone(cache.get(key));
-        for (const old of legacy) {
-          const value = legacyRead(old);
-          if (value !== null && value !== undefined) {
-            if (db) {
-              this.set(kind, id, value);
-              try { localStorage.removeItem(old); } catch {}
-            }
-            return clone(value);
-          }
-        }
-        return null;
-      },
-      // Returns false only when a localStorage fallback write failed (out of space).
-      set(kind, id, data, legacyKey) {
-        if (frozen) return true;
-        const key = `${kind}|${id}`;
-        const value = clone(data);
-        cache.set(key, value);
-        if (!db) {
-          try { localStorage.setItem(legacyKey, JSON.stringify(value)); return true; } catch { return false; }
-        }
-        pending.set(key, { key: recordKey(kind, id), page: pageKey, kind, id, data: value, updated: Date.now() });
-        clearTimeout(timer);
-        timer = setTimeout(flush, 150);
-        return true;
-      },
-      // Forget everything saved for this page (used to reset an example).
-      async clearPage(legacyKeys = []) {
-        frozen = true;
-        clearTimeout(timer);
-        pending.clear();
-        cache.clear();
-        legacyKeys.forEach((k) => { try { localStorage.removeItem(k); } catch {} });
-        if (!db) return;
-        await new Promise((resolve) => {
-          const tx = db.transaction(STORE, "readwrite");
-          const req = tx.objectStore(STORE).index("page").openCursor(IDBKeyRange.only(pageKey));
-          req.onsuccess = () => {
-            const cursor = req.result;
-            if (cursor) { cursor.delete(); cursor.continue(); }
-          };
-          tx.oncomplete = tx.onerror = tx.onabort = () => resolve();
-        });
-      },
-    };
-  })();
+  const storage = createStorage(pageKey);
   await storage.init();
-  const loadPublished = async (globalData, dataURL, dataId) => {
-    if (dataURL !== null && dataId !== null) throw new Error("Use either data-anno-src or data-anno-json, not both.");
-    let data = globalData;
-    if (!data && dataId !== null) {
-      const node = document.getElementById(dataId);
-      if (!node || node.tagName !== "SCRIPT" || node.getAttribute("type")?.trim().toLowerCase() !== "application/json") {
-        throw new Error(`data-anno-json must reference an existing <script type="application/json"> by ID: ${dataId}`);
-      }
-      data = JSON.parse(node.textContent);
-    } else if (!data && dataURL !== null) {
-      const response = await fetch(new URL(dataURL, document.baseURI), { credentials: "omit" });
-      if (!response.ok) throw new Error(`Annotation request failed (HTTP ${response.status}).`);
-      data = await response.json();
-    }
-    if ((data === null || data === undefined) && dataURL === null && dataId === null) return null;
-    const validRegions = (regions) => Array.isArray(regions) && regions.every((region) =>
-      region && typeof region === "object" && !Array.isArray(region) &&
-      (region.children === undefined || validRegions(region.children)));
-    if (!data || typeof data !== "object" || Array.isArray(data) || !Array.isArray(data.images) ||
-        !data.images.every((entry) => entry && typeof entry.src === "string" && validRegions(entry.regions) &&
-          (entry.selectors === undefined || (Array.isArray(entry.selectors) && entry.selectors.every((c) => typeof c === "string"))))) {
-      throw new Error("Expected anno JSON with an images array containing src and regions; other export formats are not supported.");
-    }
-    return data;
-  };
   let published;
   try {
     published = await loadPublished(window.__anno_data__, scriptData, scriptDataId);
@@ -205,212 +66,12 @@
   addEventListener("pagehide", flushOnHide);
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") storage.flush(); });
 
-  // Repeated sources are numbered in document order, independently of selection order.
-  const replacedSelector = "img,svg,canvas,video,iframe,object,embed,input,textarea,select,table,thead,tbody,tfoot,tr,colgroup";
-  const idBase = (node) => node.currentSrc || node.src || (node.id ? `#${node.id}` : node.tagName.toLowerCase());
-  const stableId = (node) => {
-    const base = idBase(node);
-    const candidates = [...document.querySelectorAll(replacedSelector)].filter((n) =>
-      !n.closest("[data-anno-layer], [data-anno-toolbar], [data-anno-reader]") && idBase(n) === base);
-    const n = candidates.indexOf(node);
-    if (n < 0) throw new Error("Cannot identify a detached annotation target.");
-    return { id: n ? `${base}~${n}` : base, legacy: node.currentSrc || node.src || node.id || "element" };
-  };
-
   let tool = "rect";
   let active = true;
   let selected = null;
   let editLabelSize = 12;
-  const layers = [];
   let onChange = () => {};
   let onSaved = () => {};
-
-  const css = (node, styles) => Object.assign(node.style, styles);
-  const el = (tag, attrs = {}, styles = {}) => {
-    const node = document.createElement(tag);
-    for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
-    css(node, styles);
-    return node;
-  };
-
-  // Region model: { shape, x, y, w, h, label, children } with fractions (0..1)
-  // of the parent region (or of the image for top-level regions).
-  const insideRegion = (r, px, py) => {
-    if (r.shape === "circle") {
-      const dx = (px - (r.x + r.w / 2)) / (r.w / 2);
-      const dy = (py - (r.y + r.h / 2)) / (r.h / 2);
-      return dx * dx + dy * dy <= 1;
-    }
-    return px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h;
-  };
-
-  // ARIA roles offered for a region.
-  const ROLE_GROUPS = [
-    ["General", ["group", "presentation", "img", "figure", "caption", "note"]],
-    ["Landmarks", ["banner", "complementary", "contentinfo", "form", "main", "navigation", "region", "search"]],
-    ["Document structure", [
-      "article", "document", "heading", "paragraph", "blockquote", "code", "math", "time",
-      "term", "definition", "emphasis", "strong", "subscript", "superscript", "deletion", "insertion",
-      "separator", "list", "listitem", "feed",
-    ]],
-    ["Table structure", ["table", "rowgroup", "row", "columnheader", "rowheader", "cell"]],
-    ["Other", ["status", "tooltip"]],
-  ];
-  const ROLES = ROLE_GROUPS.flatMap(([, roles]) => roles);
-  const fillRoleSelect = (select, value) => {
-    for (const [name, roles] of ROLE_GROUPS) {
-      const optgroup = el("optgroup", { label: name });
-      for (const v of roles) {
-        const o = el("option", { value: v });
-        o.textContent = v;
-        o.selected = value === v;
-        optgroup.appendChild(o);
-      }
-      select.appendChild(optgroup);
-    }
-  };
-  const roleOptions = () =>
-    ROLE_GROUPS.map(([name, roles]) =>
-      `<optgroup label="${name}">${roles.map((r) => `<option value="${r}">${r}</option>`).join("")}</optgroup>`).join("");
-
-  const normalize = (r) => {
-    const num = (v, d) => (Number.isFinite(+v) ? Math.min(1, Math.max(0, +v)) : d);
-    return {
-      shape: r.shape === "circle" ? "circle" : "rect",
-      role: ROLES.includes(r.role) ? r.role : "group",
-      x: num(r.x, 0), y: num(r.y, 0), w: Math.max(num(r.w, 1), 0.001), h: Math.max(num(r.h, 1), 0.001),
-      label: typeof r.label === "string" ? r.label : "",
-      tags: cleanTags(r.tags),
-      children: Array.isArray(r.children) ? r.children.map(normalize) : [],
-      ...(sessionSources.has(r._annoSource) ? { _annoSource: r._annoSource } : {}),
-    };
-  };
-
-  const sessionSources = new Set();
-  const sessionRegion = (region, source) => {
-    region._annoSource = source;
-    region.children.forEach((child) => sessionRegion(child, source));
-    return region;
-  };
-  const persistentRegions = (regions) => regions
-    .filter((region) => !region._annoSource)
-    .map((region) => ({ ...region, children: persistentRegions(region.children) }));
-
-  // The current region is flagged with aria-current, on its table row and on the image.
-  const markCurrent = (node, on) => {
-    if (on) node.setAttribute("aria-current", "true");
-    else node.removeAttribute("aria-current");
-  };
-
-  const pct = (n) => `${(n * 100).toFixed(3)}%`;
-  const depthColor = (depth) => COLORS[depth % COLORS.length];
-
-  // Elements that cannot hold child elements get their overlay appended to a container instead.
-  const NO_CHILDREN = /^(img|svg|canvas|video|iframe|object|embed|input|textarea|select|table|thead|tbody|tfoot|tr|colgroup)$/i;
-  const isReplaced = (node) => NO_CHILDREN.test(node.tagName);
-
-  // A short readable name: aria-label, alt, #id, or tag.class.
-  const describeEl = (node) => {
-    const tag = node.tagName.toLowerCase();
-    const first = typeof node.className === "string" ? node.className.trim().split(/\s+/)[0] : "";
-    return node.getAttribute("aria-label") || node.getAttribute("alt") || (node.id ? `${tag}#${node.id}` : first ? `${tag}.${first}` : tag);
-  };
-
-  // A CSS selector that finds this element again on a later visit.
-  const cssPath = (node) => {
-    const parts = [];
-    for (let n = node; n && n.nodeType === 1 && n !== document.documentElement; n = n.parentElement) {
-      if (n.id && document.querySelectorAll(`#${CSS.escape(n.id)}`).length === 1) {
-        parts.unshift(`#${CSS.escape(n.id)}`);
-        break;
-      }
-      if (n === document.body) { parts.unshift("body"); break; }
-      const same = [...n.parentElement.children].filter((c) => c.tagName === n.tagName);
-      const tag = n.tagName.toLowerCase();
-      parts.unshift(same.length > 1 ? `${tag}:nth-of-type(${same.indexOf(n) + 1})` : tag);
-    }
-    return parts.join(" > ");
-  };
-
-  // Container targets are exported with several selectors, most specific first, so a page whose
-  // markup differs (another device or layout) can still match one of them.
-  const selectorsFor = (node) => {
-    const unique = (sel) => {
-      try { const found = document.querySelectorAll(sel); return found.length === 1 && found[0] === node; } catch { return false; }
-    };
-    const tag = node.tagName.toLowerCase();
-    const classes = [...node.classList].filter((c) => !/^\d|\d{3,}/.test(c)).map((c) => `.${CSS.escape(c)}`);
-    const attrs = ["role", "aria-label", "name", "itemprop", "data-testid", "data-id"]
-      .filter((a) => node.getAttribute(a)).map((a) => `[${a}="${CSS.escape(node.getAttribute(a))}"]`);
-    let anchor = null;
-    for (let a = node.parentElement; a && a !== document.documentElement; a = a.parentElement) {
-      if (a.id && document.querySelectorAll(`#${CSS.escape(a.id)}`).length === 1) { anchor = `#${CSS.escape(a.id)}`; break; }
-    }
-    const candidates = [
-      node.id && `#${CSS.escape(node.id)}`,
-      ...attrs.map((a) => `${tag}${a}`),
-      ...attrs,
-      classes.length && `${tag}${classes.join("")}`,
-      classes.length && classes.join(""),
-      ...classes.map((c) => `${tag}${c}`),
-      ...classes,
-      anchor && classes.length && `${anchor} ${tag}${classes.join("")}`,
-      anchor && `${anchor} > ${tag}`,
-      cssPath(node),
-    ];
-    return [...new Set(candidates.filter(Boolean))].filter(unique).slice(0, 8);
-  };
-  const candidateNode = (candidate) => {
-    const sel = candidate.startsWith("container:") ? candidate.slice(10) : candidate;
-    try {
-      const n = document.querySelector(sel);
-      return n && !n.closest("[data-anno-layer], [data-anno-toolbar], [data-anno-reader]") ? n : null;
-    } catch { return null; }
-  };
-  // An entry's selectors are tried in order after its src; the first that matches wins.
-  const entryNode = (entry) => {
-    const alternates = Array.isArray(entry.selectors) ? entry.selectors.filter((c) => typeof c === "string") : [];
-    const list = entry.src.startsWith("container:") ? [entry.src, ...alternates] : alternates;
-    for (const candidate of list) {
-      const n = candidateNode(candidate);
-      if (n) return n;
-    }
-    return null;
-  };
-
-  // Saved id for a target: images, SVGs, canvases and videos use their source/id; any other
-  // container is identified by where it sits in the page.
-  const identFor = (node) => {
-    if (isReplaced(node)) return stableId(node);
-    const id = `container:${cssPath(node)}`;
-    return { id, legacy: id };
-  };
-
-  // Nearest non-inline ancestor so the absolutely positioned layer has a real box.
-  const containerFor = (img) => {
-    let p = img.parentElement;
-    while (p && p !== document.body && getComputedStyle(p).display === "inline") {
-      p = p.parentElement;
-    }
-    return p || document.body;
-  };
-
-  // SVG artwork can be letterboxed or cropped within its viewport by preserveAspectRatio.
-  const annotationBox = (img) => {
-    const viewport = img.getBoundingClientRect();
-    const viewportBox = () => ({ left: viewport.left, top: viewport.top, width: viewport.width, height: viewport.height, clip: "" });
-    if (img.tagName.toLowerCase() !== "svg" || !img.hasAttribute("viewBox")) return viewportBox();
-    const box = img.viewBox.baseVal;
-    const matrix = img.getScreenCTM();
-    if (!matrix || !box.width || !box.height || matrix.b || matrix.c || matrix.a <= 0 || matrix.d <= 0) {
-      return viewportBox();
-    }
-    const left = matrix.e + box.x * matrix.a, top = matrix.f + box.y * matrix.d;
-    const width = box.width * matrix.a, height = box.height * matrix.d;
-    const inset = (distance, size) => `${Math.max(0, Math.min(100, 100 * distance / size))}%`;
-    const clip = `inset(${inset(viewport.top - top, height)} ${inset(left + width - viewport.right, width)} ${inset(top + height - viewport.bottom, height)} ${inset(viewport.left - left, width)})`;
-    return { left, top, width, height, clip };
-  };
 
   const createLayer = (img, ident) => {
     // A container hosts its own overlay and covers all of its content (including scrolled content);
@@ -610,7 +271,7 @@
     state.save = () => {
       onSaved();
       if (!persist) return;
-      storage.set("regions", src, persistentRegions(root.children), storeKey(src));
+      storage.set("regions", src, persistentRegions(root.children));
     };
 
     // Regions come from saved data, else from the element's data-anno-regions JSON.
@@ -623,9 +284,7 @@
       }
     };
     // Older versions keyed id-less elements as "element" and kept data in localStorage; still read that.
-    const oldKeys = [storeKey(src)];
-    if (src === ident.legacy || src === img.tagName.toLowerCase()) oldKeys.push(storeKey(ident.legacy));
-    const saved = persist && load(JSON.stringify(storage.get("regions", src, oldKeys)));
+    const saved = persist && load(JSON.stringify(storage.get("regions", src)));
     const fromPublished = load(JSON.stringify(publishedRegions(ident, img) || null));
     const fromAttr = load(img.getAttribute("data-anno-regions"));
     // Readers see what was published first; editors see their own saved work first.
@@ -899,12 +558,6 @@
     });
   };
 
-  // Number of levels in a region's subtree (a leaf is 1).
-  const heightOf = (region) => 1 + Math.max(0, ...region.children.map(heightOf));
-
-  const contains = (region, target) =>
-    region === target || region.children.some((c) => contains(c, target));
-
   const removeRegion = (region) => {
     for (const l of layers) {
       const drop = (list) => {
@@ -929,464 +582,12 @@
     return region;
   };
 
-  const strip = (r) => ({
-    shape: r.shape,
-    role: r.role || "group",
-    x: +r.x.toFixed(4), y: +r.y.toFixed(4), w: +r.w.toFixed(4), h: +r.h.toFixed(4),
-    label: r.label,
-    ...(cleanTags(r.tags).length ? { tags: cleanTags(r.tags) } : {}),
-    children: r.children.map(strip),
-  });
-
-  const exportAll = () => ({
-    page: location.href,
-    title: document.title,
-    images: layers.map((l) => {
-      const selectors = l.src.startsWith("container:") ? selectorsFor(l.img) : [];
-      return { src: l.src, ...(selectors.length ? { selectors } : {}), tag: l.tag, regions: l.root.children.map(strip) };
-    }),
-  });
-
-  const escapeMarkup = (value) => String(value)
-    .replace(/[^\u0009\u000a\u000d\u0020-\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/gu, "\ufffd")
-    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;").replace(/'/g, "&apos;");
-  // Tags are short free-form strings, unique and stored in the order given.
-  const cleanTags = (value) => {
-    const list = Array.isArray(value) ? value : typeof value === "string" ? value.split(",") : [];
-    return [...new Set(list.filter((t) => typeof t === "string").map((t) => t.trim().replace(/\s+/g, " ")).filter(Boolean))];
-  };
-  const number = (n) => +n.toPrecision(12);
-  const imageURL = (layer) => layer.tag === "img" ? layer.img.currentSrc || layer.img.src : "";
-
-  // Walk in image coordinates, retaining the original nesting for presentation exports.
-  const walkBoxes = (regions, parent, visit, parentId = null) => {
-    regions.forEach((region) => {
-      const box = {
-        x: parent.x + region.x * parent.w, y: parent.y + region.y * parent.h,
-        w: region.w * parent.w, h: region.h * parent.h,
-      };
-      const id = visit(region, box, parentId);
-      walkBoxes(region.children, box, visit, id);
-    });
-  };
-  const polygonFor = (box) => Array.from({ length: 64 }, (_, i) => {
-    const angle = 2 * Math.PI * i / 64;
-    return [number(box.x + box.w * (1 + Math.cos(angle)) / 2), number(box.y + box.h * (1 + Math.sin(angle)) / 2)];
-  });
-
-  const imageDataset = () => {
-    const images = [], omitted = [];
-    for (const layer of layers) {
-      if (!layer.root.children.length) continue;
-      const img = layer.img, url = imageURL(layer);
-      const style = getComputedStyle(img);
-      const box = img.getBoundingClientRect();
-      const decorated = ["borderTopWidth", "borderRightWidth", "borderBottomWidth", "borderLeftWidth",
-        "paddingTop", "paddingRight", "paddingBottom", "paddingLeft"].some((key) => parseFloat(style[key]) > 0);
-      const ratioDiffers = img.naturalWidth && img.naturalHeight && box.width && box.height &&
-        Math.abs(box.width / box.height - img.naturalWidth / img.naturalHeight) > 0.001;
-      const naturalSizeDiffers = Math.abs(box.width - img.naturalWidth) > 0.01 || Math.abs(box.height - img.naturalHeight) > 0.01;
-      const doesNotFill = (ratioDiffers && style.objectFit !== "fill") ||
-        (style.objectFit === "none" && naturalSizeDiffers) ||
-        (style.objectFit === "scale-down" && (box.width > img.naturalWidth + 0.01 || box.height > img.naturalHeight + 0.01));
-      let filename = "";
-      try {
-        const parsed = new URL(url, document.baseURI);
-        if (parsed.protocol === "http:" || parsed.protocol === "https:") filename = decodeURIComponent(parsed.pathname.split("/").pop());
-      } catch {
-        // The target cannot be matched to an image filename by the importing tool.
-      }
-      if (layer.tag !== "img" || !filename || !img.naturalWidth || !img.naturalHeight || !box.width || !box.height ||
-          decorated || style.transform !== "none" || doesNotFill) {
-        omitted.push(layer.name);
-        continue;
-      }
-      images.push({ layer, url, filename, width: img.naturalWidth, height: img.naturalHeight });
-    }
-    if (!images.length) throw new Error("No annotated images can be exported. Images need a filename, loaded intrinsic dimensions, and an unpadded, untransformed image box without object-fit cropping or letterboxing.");
-    if (new Set(images.map((i) => i.filename)).size !== images.length) {
-      throw new Error("Image filenames must be unique for COCO and CVAT exports. Rename or detach duplicate filenames first.");
-    }
-    return { images, omitted };
-  };
-
-  const exportVision = (format) => {
-    const { images, omitted } = imageDataset();
-    const categories = new Map(), annotations = [];
-    const category = (label) => {
-      const name = label || "(unlabeled)";
-      if (!categories.has(name)) categories.set(name, categories.size + 1);
-      return categories.get(name);
-    };
-    images.forEach((image, index) => {
-      image.annotations = [];
-      walkBoxes(image.layer.root.children, { x: 0, y: 0, w: image.width, h: image.height }, (region, box) => {
-        const points = region.shape === "circle" ? polygonFor(box) : [
-          [number(box.x), number(box.y)], [number(box.x + box.w), number(box.y)],
-          [number(box.x + box.w), number(box.y + box.h)], [number(box.x), number(box.y + box.h)],
-        ];
-        const annotation = { id: annotations.length + 1, image_id: index + 1, category_id: category(region.label),
-          bbox: [box.x, box.y, box.w, box.h].map(number),
-          area: number(Math.abs(points.reduce((sum, p, i) => {
-            const next = points[(i + 1) % points.length];
-            return sum + (p[0] - box.x) * (next[1] - box.y) - (next[0] - box.x) * (p[1] - box.y);
-          }, 0)) / 2), segmentation: [points.flat()], iscrowd: 0, points, label: region.label || "(unlabeled)", tags: cleanTags(region.tags) };
-        annotations.push(annotation);
-        image.annotations.push(annotation);
-      });
-    });
-    if (format === "coco") {
-      const data = {
-        info: { description: document.title || "anno annotations" },
-        images: images.map((i, index) => ({ id: index + 1, file_name: i.filename, width: i.width, height: i.height, coco_url: i.url })),
-        categories: [...categories].map(([name, id]) => ({ id, name, supercategory: "" })),
-        annotations: annotations.map(({ points, label, tags, ...annotation }) => tags.length ? { ...annotation, tags } : annotation),
-      };
-      return { text: JSON.stringify(data, null, 2), filename: "anno-coco.json", type: "application/json", omitted };
-    }
-    const esc = escapeMarkup;
-    const labels = [...categories.keys()].map((name) => `<label><name>${esc(name)}</name><type>any</type><attributes><attribute><name>tags</name><mutable>False</mutable><input_type>text</input_type><default_value></default_value><values></values></attribute></attributes></label>`).join("");
-    const tagXML = (a) => a.tags.length ? `<attribute name="tags">${esc(a.tags.join(","))}</attribute>` : "";
-    const shapeXML = (a, tag, attrs, order) => `<${tag} label="${esc(a.label)}" ${attrs} occluded="0" z_order="${order}"${a.tags.length ? `>${tagXML(a)}</${tag}>` : "/>"}`;
-    const imageXML = images.map((image, index) => `<image id="${index}" name="${esc(image.filename)}" width="${image.width}" height="${image.height}">` +
-      image.annotations.map((a, order) => a.points.length === 4
-        ? shapeXML(a, "box", `xtl="${a.bbox[0]}" ytl="${a.bbox[1]}" xbr="${number(a.bbox[0] + a.bbox[2])}" ybr="${number(a.bbox[1] + a.bbox[3])}"`, order)
-        : shapeXML(a, "polygon", `points="${a.points.map((p) => p.join(",")).join(";")}"`, order)).join("") + "</image>").join("");
-    return { text: `<?xml version="1.0" encoding="utf-8"?>\n<annotations><version>1.1</version><meta><task><name>${esc(document.title || "anno annotations")}</name><size>${images.length}</size><mode>annotation</mode><labels>${labels}</labels></task></meta>${imageXML}</annotations>`,
-      filename: "annotations.xml", type: "application/xml", omitted };
-  };
-
-  const visualLayers = () => layers.map((layer) => {
-    const rect = layer.layer.getBoundingClientRect();
-    if ((!rect.width || !rect.height) && layer.root.children.length) {
-      throw new Error(`Cannot export the hidden or zero-sized layer "${layer.name}". Show it before exporting.`);
-    }
-    return { layer, width: rect.width || 320, height: rect.height || 200 };
-  });
-
-  const svgFor = (visuals) => {
-    const width = Math.max(320, ...visuals.map((v) => v.width));
-    const height = Math.max(1, visuals.reduce((sum, v) => sum + v.height + 35, 0));
-    let offset = 0, clipId = 0;
-    const esc = escapeMarkup;
-    const regionSVG = (regions, parent, depth) => regions.map((r) => {
-      const box = { x: parent.x + r.x * parent.w, y: parent.y + r.y * parent.h, w: r.w * parent.w, h: r.h * parent.h };
-      const color = depthColor(depth), id = `clip-${++clipId}`;
-      const shape = r.shape === "circle"
-        ? `<ellipse cx="${number(box.x + box.w / 2)}" cy="${number(box.y + box.h / 2)}" rx="${number(box.w / 2)}" ry="${number(box.h / 2)}"/>`
-        : `<rect x="${number(box.x)}" y="${number(box.y)}" width="${number(box.w)}" height="${number(box.h)}"/>`;
-      const tags = cleanTags(r.tags);
-      return `<g role="${esc(r.role || "group")}"${tags.length ? ` data-anno-tags="${esc(tags.join(","))}"` : ""} aria-label="${esc(r.label || `${r.shape} region`)}"><title>${esc(r.label || `${r.shape} region`)}</title>` +
-        `<g fill="none" stroke="${color}" stroke-width="2">${shape}</g>` +
-        `<clipPath id="${id}"><rect x="${number(box.x)}" y="${number(box.y)}" width="${number(box.w)}" height="${number(box.h)}"/></clipPath>` +
-        (r.label ? `<text x="${number(box.x + 3)}" y="${number(box.y + 13)}" clip-path="url(#${id})" fill="${color}" font-family="sans-serif" font-size="12">${esc(r.label)}</text>` : "") +
-        regionSVG(r.children, box, depth + 1) + "</g>";
-    }).join("");
-    const content = visuals.map(({ layer, width: w, height: h }) => {
-      const y = offset;
-      offset += h + 35;
-      const url = imageURL(layer);
-      const backdrop = url ? `<image href="${esc(url)}" width="${number(w)}" height="${number(h)}" preserveAspectRatio="none"/>`
-        : `<rect width="${number(w)}" height="${number(h)}" fill="#eee"/>`;
-      return `<g transform="translate(0 ${number(y)})"><text x="0" y="16" font-family="sans-serif" font-size="14">${esc(layer.name)}</text>` +
-        `<g transform="translate(0 25)">${backdrop}${regionSVG(layer.root.children, { x: 0, y: 0, w, h }, 0)}</g></g>`;
-    }).join("");
-    return `<svg xmlns="http://www.w3.org/2000/svg" width="${number(width)}" height="${number(height)}" viewBox="0 0 ${number(width)} ${number(height)}" role="img" aria-label="${esc(document.title || "Annotations")}">${content}</svg>`;
-  };
-
-  const exportVisual = (format) => {
-    const visuals = visualLayers().filter(({ layer }) => layer.root.children.length);
-    if (format === "svg") return { text: `<?xml version="1.0" encoding="utf-8"?>\n${svgFor(visuals)}`, filename: "anno.svg", type: "image/svg+xml" };
-    const unnamedRoles = new Set(["presentation", "caption", "code", "deletion", "emphasis", "insertion", "paragraph", "strong", "subscript", "superscript"]);
-    const regionHTML = (regions, depth) => regions.map((r) => {
-      const role = r.role || "group";
-      const presentation = role === "presentation";
-      const named = !unnamedRoles.has(role);
-      const name = named ? ` aria-label="${escapeMarkup(r.label || `${r.shape} region`)}"` : "";
-      const focus = presentation ? "" : ' tabindex="0"';
-      const level = role === "heading" ? ` aria-level="${Math.min(depth + 1, 6)}"` : "";
-      const tags = cleanTags(r.tags);
-      const tagAttr = tags.length ? ` data-anno-tags="${escapeMarkup(tags.join(","))}"` : "";
-      const style = `left:${r.x * 100}%;top:${r.y * 100}%;width:${r.w * 100}%;height:${r.h * 100}%;--color:${depthColor(depth)};--radius:${r.shape === "circle" ? "50%" : "2px"}`;
-      const label = r.label ? `<span class="anno-label"${named ? ' aria-hidden="true"' : ""}>${escapeMarkup(r.label)}</span>` : "";
-      return `<div class="anno-region" data-anno-region="${escapeMarkup(r.shape)}" data-anno-level="${depth + 1}" role="${escapeMarkup(role)}"${name}${level}${tagAttr}${focus} style="${style}">${label}${regionHTML(r.children, depth + 1)}</div>`;
-    }).join("");
-    const content = visuals.map(({ layer, width, height }) => {
-      const url = imageURL(layer);
-      const background = url ? `<img class="anno-background" src="${escapeMarkup(url)}" alt="" aria-hidden="true">` : "";
-      return `<div class="anno-layer" style="aspect-ratio:${number(width)} / ${number(height)}">${background}${regionHTML(layer.root.children, 0)}</div>`;
-    }).join("");
-    const text = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeMarkup(document.title || "Annotations")}</title><style>body{margin:1rem;font:12px/1.4 system-ui,sans-serif}.anno-layer{position:relative;width:100%;background:#eee;margin-bottom:1rem}.anno-background{position:absolute;width:100%;height:100%;inset:0}.anno-region{position:absolute;box-sizing:border-box}.anno-region::before{content:"";position:absolute;inset:0;box-shadow:inset 0 0 0 2px var(--color);border-radius:var(--radius);pointer-events:none}.anno-label{position:absolute;inset:0;box-sizing:border-box;overflow:hidden;overflow-wrap:anywhere;white-space:pre-wrap;color:#fff;text-shadow:0 1px 2px #000,0 0 3px #000;pointer-events:none}@media (forced-colors:active){.anno-region::before{box-shadow:none;outline:2px solid CanvasText;outline-offset:-2px}}</style></head><body>${content}</body></html>`;
-    return { text, filename: "anno.html", type: "text/html" };
-  };
-
-  const prepareExport = (format) => {
-    const result = format === "json"
-      ? { text: JSON.stringify(exportAll(), null, 2), filename: "anno.json", type: "application/json" }
-      : format === "coco" || format === "cvat" ? exportVision(format) : exportVisual(format);
-    if (result.omitted?.length && !confirm(`These annotated layers cannot be represented accurately in ${format.toUpperCase()} and will be omitted:\n\n${result.omitted.join("\n")}\n\nExport the remaining images?`)) return null;
-    return result;
-  };
-  const exportDataURI = (result) => `data:${result.type};charset=utf-8,${encodeURIComponent(result.text)}`;
-  const downloadExport = (result) => {
-    const url = URL.createObjectURL(new Blob([result.text], { type: `${result.type};charset=utf-8` }));
-    const link = el("a", { href: url, download: result.filename });
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  };
-  const exportOptions = `<option value="html">HTML</option><option value="json">JSON</option>
-    <option value="coco">COCO JSON</option><option value="cvat">CVAT XML</option><option value="svg">SVG</option>`;
-  const exportControls = `<select aria-label="Export format" data-export-format>${exportOptions}</select>
-    <button type="button" data-export-action="download" title="Download the selected export">Export</button>
-    <button type="button" data-export-action="copy" title="Copy the selected export as a data URI">Copy data URI</button>`;
-  const exportFallback = `<div data-export-fallback hidden><label>Clipboard unavailable. Select and copy the data URI:
-    <textarea data-export-uri readonly aria-label="Export data URI"></textarea></label></div>`;
-  const importControls = `<details data-import>
-    <summary>Load URL</summary>
-    <label>Annotation JSON URL <input data-import-url type="url" placeholder="https://example.com/annotations.json"></label>
-    <button type="button" data-import-load>Load annotations</button>
-    <div data-import-status role="status" aria-live="polite"></div>
-    <div data-import-reassign hidden>
-      <span data-import-pending></span>
-      <button type="button" data-import-pick>Reassign to element…</button>
-      <button type="button" data-import-skip>Skip</button>
-    </div>
-    <div data-import-sources></div>
-  </details>`;
-  const handleExport = (root, button) => {
-    try {
-      const result = prepareExport(root.querySelector("[data-export-format]").value);
-      if (!result) return;
-      if (button.dataset.exportAction === "download") return downloadExport(result);
-      const uri = exportDataURI(result);
-      const fallback = root.querySelector("[data-export-fallback]");
-      const field = root.querySelector("[data-export-uri]");
-      fallback.hidden = true;
-      field.value = "";
-      const failed = (error) => {
-        console.error("anno: could not copy the export data URI:", error);
-        field.value = uri;
-        fallback.hidden = false;
-        field.focus();
-        field.select();
-      };
-      if (!navigator.clipboard?.writeText) return failed(new Error("Clipboard API unavailable"));
-      let copy;
-      try {
-        copy = navigator.clipboard.writeText(uri);
-      } catch (error) {
-        return failed(error);
-      }
-      Promise.resolve(copy).then(() => {
-        button.textContent = "Copied!";
-        setTimeout(() => { button.textContent = "Copy data URI"; }, 1200);
-      }, failed);
-    } catch (error) {
-      console.error("anno export failed:", error);
-      alert(`anno: export failed: ${error.message}`);
-    }
-  };
-
   // Toolbar lives in a shadow root so page styles can't affect it.
   const host = el("div", { "data-anno-toolbar": "" }, {
     position: "fixed", top: "12px", right: "12px", zIndex: 2147483647, maxWidth: "calc(100vw - 24px)",
   });
   const shadow = host.attachShadow({ mode: "open" });
-  shadow.innerHTML = `
-    <style>
-      .wrap { position:relative; display:flex; flex-direction:column; box-sizing:border-box }
-      .wrap.sized .panel { max-height:none }
-      .bar { flex:none; flex-wrap:wrap }
-      .bar button, .bar .grip { white-space:nowrap }
-      .resize { position:absolute; right:3px; bottom:3px; width:16px; height:16px; cursor:nwse-resize;
-                color:#aaa; font:12px/16px system-ui, sans-serif; text-align:center; user-select:none;
-                touch-action:none; background:#222d; border-radius:3px }
-      .resize:hover { color:#fff }
-      .resize:focus-visible { outline:2px solid #2a9d8f }
-      .bar { display:flex; gap:4px; padding:6px; background:#222; border-radius:8px;
-             font:12px system-ui, sans-serif; box-shadow:0 2px 10px #0006; align-items:center }
-      button { all:unset; cursor:pointer; padding:4px 8px; border-radius:5px; color:#eee; background:#444 }
-      button:hover { background:#555 }
-      button[aria-pressed="true"] { background:#2a9d8f; color:#fff }
-      .bar > span { color:#aaa; padding:0 4px }
-      .grip { cursor:grab; user-select:none; touch-action:none; border-radius:3px }
-      .grip:hover { color:#fff }
-      .grip:focus-visible { outline:2px solid #2a9d8f }
-      .grip:active { cursor:grabbing }
-      .panel { margin-top:6px; max-height:40vh; overflow:auto; flex:1 1 auto; min-height:0; background:#222; color:#ddd;
-               border-radius:8px; font:12px system-ui, sans-serif; box-shadow:0 2px 10px #0006 }
-      table { border-collapse:collapse; width:100% }
-      th, td { text-align:left; padding:3px 5px; white-space:nowrap }
-      th { position:sticky; top:0; background:#333; color:#aaa; font-weight:600 }
-      input, select, textarea { font:inherit; color:#eee; background:#111; border:1px solid #555;
-                      border-radius:4px; padding:2px 4px; box-sizing:border-box }
-      [data-export-fallback] { padding:6px; color:#eee }
-      [data-export-fallback] textarea { display:block; width:100%; min-height:5em }
-      [data-export-fallback][hidden] { display:none }
-      [data-import] { padding:6px 8px; overflow-wrap:anywhere }
-      [data-import-url] { max-width:100%; box-sizing:border-box }
-      input:focus, select:focus, textarea:focus { outline:2px solid #2a9d8f; border-color:transparent }
-      textarea[name="label"] { width:110px; min-height:24px; resize:vertical; display:block }
-      input[name="tags"] { width:110px; box-sizing:border-box; display:block; margin-top:2px }
-      input[name="o-tags"] { flex:1 1 100px; min-width:80px }
-      input[type="number"] { width:54px }
-      input[name="level"] { width:44px }
-      .outline-wrap { padding:6px 8px 10px; border-top:1px solid #333 }
-      .outline-wrap summary { cursor:pointer; color:#fff; font-weight:600 }
-      .history-wrap { padding:6px 8px 10px; border-top:1px solid #333 }
-      .history-wrap summary { cursor:pointer; color:#fff; font-weight:600 }
-      .history-wrap summary small { color:#999; font-weight:400; margin-left:6px }
-      .history { list-style:none; margin:4px 0 0; padding:0; max-height:160px; overflow:auto }
-      .history li { margin:0 }
-      .history button { all:unset; box-sizing:border-box; width:100%; cursor:pointer; padding:3px 6px; border-radius:4px;
-                        display:flex; gap:8px; color:#ddd }
-      .history button:hover { background:#333 }
-      .history button:focus-visible { outline:2px solid #2a9d8f }
-      .history button[aria-current="step"] { background:#2a9d8f55; color:#fff }
-      .history .undone { opacity:.5 }
-      .history time { color:#999; flex:none; font-variant-numeric:tabular-nums }
-      .bar button[disabled] { opacity:.35; cursor:default }
-      .outline-wrap summary small { color:#999; font-weight:400; margin-left:6px }
-      .outline ul { list-style:none; margin:2px 0 0 6px; padding:0 0 0 10px; border-left:2px solid #555 }
-      .outline > ul, .outline > div > ul { margin-left:0; padding-left:0; border-left:none }
-      .outline .item { display:flex; flex-wrap:wrap; gap:4px; align-items:center; padding:2px 3px; border-radius:5px }
-      .outline .item[aria-current="true"] { background:#2a9d8f33 }
-      .outline textarea { flex:1 1 130px; min-width:90px; field-sizing:content; resize:none; min-height:24px }
-      .outline select { max-width:104px }
-      .outline input[type="number"] { width:44px }
-      .outline .item button { padding:1px 6px }
-      .outline button[disabled] { opacity:.3; cursor:default }
-      .outline .img-title { color:#aaa; margin:6px 0 2px; font-weight:600; display:flex; gap:8px; align-items:center }
-      .outline .img-title button { margin-left:auto; padding:1px 6px; font-weight:400 }
-      .outline .none { color:#999; margin:4px 0 }
-      .bulk { display:flex; flex-wrap:wrap; gap:6px 8px; align-items:flex-end; padding-bottom:6px; margin-bottom:6px;
-              border-bottom:1px solid #333 }
-      .bulk[hidden] { display:none }
-      .bulk label { display:flex; flex-direction:column; gap:2px; font-size:10px; color:#999 }
-      .bulk input[type="number"] { width:54px }
-      .bulk input[type="text"] { width:90px }
-      .bulk .count { color:#fff; align-self:center }
-      .bulk-actions { display:flex; flex-wrap:wrap; gap:4px; margin-left:auto }
-      .foot-row { display:flex; flex-wrap:wrap; gap:6px 12px; align-items:center }
-      .all { color:#aaa; display:flex; gap:4px; align-items:center; cursor:pointer }
-      input[type="checkbox"] { width:14px; height:14px; padding:0; margin:0; accent-color:#2a9d8f }
-      tbody tr[data-picked="true"] { background:#457b9d44 }
-      td.pick { width:1px }
-      [data-view="narrow"] td.pick, [data-view="compact"] td.pick { order:0 }
-      .foot { padding:6px 8px;
-              position:sticky; bottom:0; left:0; background:#222; border-top:1px solid #333 }
-      .views { display:flex; flex-wrap:wrap; gap:4px; align-items:center }
-      .views > span { color:#aaa; padding:0 2px }
-      .foot button { white-space:nowrap }
-
-      /* Narrow and compact views reflow each table row into a small card. */
-      [data-view="narrow"] thead, [data-view="compact"] thead { display:none }
-      [data-view="narrow"] table, [data-view="narrow"] tbody,
-      [data-view="compact"] table, [data-view="compact"] tbody { display:block }
-      [data-view="narrow"] tr, [data-view="compact"] tr {
-        display:flex; flex-wrap:wrap; align-items:center; gap:4px 6px; padding:6px 8px; border-bottom:1px solid #333 }
-      [data-view="narrow"] td, [data-view="compact"] td { padding:0 }
-      [data-view="narrow"] td.img, [data-view="compact"] td.img { order:0; color:#aaa }
-      [data-view="narrow"] td.level, [data-view="compact"] td.level { order:1; text-align:left }
-      td.level::before { content:"L"; margin-right:3px }
-      [data-view="wide"] td.level::before { content:none }
-      [data-view="narrow"] td.shp, [data-view="compact"] td.shp { order:2; display:flex; align-items:center; flex:1 1 auto; padding-left:0 !important }
-      [data-view="narrow"] td.act, [data-view="compact"] td.act { order:3; margin-left:auto }
-      [data-view="narrow"] td.lab, [data-view="compact"] td.lab { order:4; flex:1 0 100% }
-      [data-view="narrow"] textarea[name="label"], [data-view="compact"] textarea[name="label"], [data-view="narrow"] input[name="tags"], [data-view="compact"] input[name="tags"] { width:100%; box-sizing:border-box }
-      [data-view="narrow"] td.box { order:5; flex:1 1 20%; min-width:0 }
-      [data-view="narrow"] td.box::before { content:attr(data-label); display:block; font-size:10px; color:#999 }
-      [data-view="narrow"] td.box input { width:100% }
-      [data-view="narrow"] td.rol { order:2; flex:0 1 auto }
-      [data-view="compact"] td.rol, [data-view="compact"] td.box { display:none }
-      [data-view="narrow"] td.empty, [data-view="compact"] td.empty { flex:1 0 100% }
-      .wrap[data-view="narrow"]:not(.sized), .wrap[data-view="compact"]:not(.sized) { width:min(360px, calc(100vw - 24px)) }
-      tbody tr { cursor:pointer }
-      tbody tr:hover { background:#333 }
-      tbody tr[aria-current="true"] { background:#2a9d8f55 }
-      .dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:6px }
-      .single .img { display:none }
-      td.level { text-align:center; color:#aaa }
-      .empty { color:#999; cursor:default }
-      .handle { cursor:grab; color:#999; padding:0 6px 0 0; user-select:none; border-radius:3px }
-      .handle:hover { color:#fff }
-      .handle:focus-visible { outline:2px solid #2a9d8f }
-      button.mv { padding:1px 4px; margin-right:2px; font-size:10px; line-height:1.4 }
-      button.mv[disabled] { opacity:.3; cursor:default }
-      tbody tr.drop td { box-shadow:inset 0 2px #2a9d8f }
-      tbody tr.dragging { opacity:.4 }
-    </style>
-    <div class="wrap">
-    <div class="bar" role="toolbar" aria-label="anno">
-      <span class="grip" role="button" tabindex="0" aria-label="Move anno toolbar. Drag, or use arrow keys (Shift for larger steps)." title="Drag to move (or arrow keys)">⠿ anno</span>
-      <button data-tool="rect" aria-pressed="true" title="Draw rectangles">▭ Rect</button>
-      <button data-tool="circle" aria-pressed="false" title="Draw circles / ellipses">◯ Circle</button>
-      <button data-act="pick" aria-pressed="false" title="Attach the overlay to any element: hover and click (Up/Down = parent/child, Esc cancels)">⌖ Pick</button>
-      <button data-act="undo" title="Undo (Ctrl/Cmd+Z)" aria-label="Undo" disabled>↶</button>
-      <button data-act="redo" title="Redo (Ctrl/Cmd+Shift+Z)" aria-label="Redo" disabled>↷</button>
-      <button data-act="delete" title="Delete selected region (Del)">🗑</button>
-      <button data-act="copy" title="Copy annotations as JSON">Copy JSON</button>
-      ${exportControls}
-      <button data-act="read" title="Reading mode: hide the editing tools and just read the annotations">👓 Read</button>
-      <button data-act="hide" title="Show/hide layers">👁</button>
-      <button data-act="close" title="Remove anno">✕</button>
-    </div>
-    <div class="panel">
-      ${exportFallback}
-      ${importControls}
-      <form aria-label="Annotated regions" autocomplete="off">
-        <table>
-          <thead><tr><th class="pick"></th><th class="img">Layer</th><th title="Nesting depth: 1 = top level">Level</th><th>Shape</th><th title="ARIA role of the region">Role</th><th>Label</th>
-            <th title="% of parent">X</th><th title="% of parent">Y</th><th title="% of parent">W</th><th title="% of parent">H</th><th></th></tr></thead>
-          <tbody></tbody>
-        </table>
-        <div class="foot">
-          <div class="bulk" hidden role="group" aria-label="Edit selected regions">
-            <strong class="count" aria-live="polite">0 selected</strong>
-            <label>Shape
-              <select name="bulk-shape"><option value="">keep</option><option value="rect">rect</option><option value="circle">circle</option></select>
-            </label>
-            <label>Role <select name="bulk-role"><option value="">keep</option>${roleOptions()}</select></label>
-            <label>Level <input type="number" name="bulk-level" min="1" step="1" placeholder="keep"></label>
-            <label>Label <input type="text" name="bulk-label" placeholder="keep"></label>
-            <label>X <input type="number" name="bulk-x" min="0" max="100" step="0.1" placeholder="keep"></label>
-            <label>Y <input type="number" name="bulk-y" min="0" max="100" step="0.1" placeholder="keep"></label>
-            <label>W <input type="number" name="bulk-w" min="0.1" max="100" step="0.1" placeholder="keep"></label>
-            <label>H <input type="number" name="bulk-h" min="0.1" max="100" step="0.1" placeholder="keep"></label>
-            <span class="bulk-actions">
-              <button type="button" data-bulk="apply" title="Apply the filled-in fields to every selected region">Apply</button>
-              <button type="button" data-bulk="duplicate" title="Duplicate the selected regions">⧉ Duplicate</button>
-              <button type="button" data-bulk="remove" title="Delete the selected regions">✕ Delete</button>
-              <button type="button" data-bulk="clear" title="Clear the selection">Clear</button>
-            </span>
-          </div>
-          <div class="foot-row">
-          <button type="button" data-row-act="add-root" title="Add a region">+ Add region</button>
-          <label class="all"><input type="checkbox" name="pick-all"> Select all</label>
-          <div class="views" role="group" aria-label="Table view">
-            <span>View</span>
-            <button type="button" data-view="auto" aria-pressed="true" title="Switch between wide and narrow by toolbar width">Auto</button>
-            <button type="button" data-view="wide" aria-pressed="false" title="Wide: full table">▤ Wide</button>
-            <button type="button" data-view="narrow" aria-pressed="false" title="Narrow: a card per region">▥ Narrow</button>
-            <button type="button" data-view="compact" aria-pressed="false" title="Compact: shape and label only">▦ Compact</button>
-          </div>
-          </div>
-        </div>
-      </form>
-      <details class="outline-wrap" open>
-        <summary>Outline <small>Enter adds a sibling; Alt+Up/Down changes row; Alt+Left/Right indents</small></summary>
-        <div class="outline"></div>
-      </details>
-      <details class="history-wrap">
-        <summary>History <small class="hcount"></small></summary>
-        <ol class="history" reversed aria-label="Saved states, newest first"></ol>
-      </details>
-    </div>
-    <span class="resize" role="button" tabindex="0" aria-label="Resize anno toolbar. Drag, or use arrow keys (Shift for larger steps). Double-click or press Enter to reset." title="Drag to resize (double-click to reset)">◢</span>
-    </div>`;
+  shadow.innerHTML = toolbarHTML();
   const panel = shadow.querySelector(".panel");
   const form = shadow.querySelector("form");
   const tbody = shadow.querySelector("tbody");
@@ -1695,7 +896,7 @@
     if (reading || sessionSources.size || !layers.some((l) => l.persist)) return;
     let entries = history.entries, index = history.index;
     // Only the localStorage fallback can run out of space; then drop the oldest half and retry.
-    while (!storage.set("history", "", { index, entries }, historyKey)) {
+    while (!storage.set("history", "", { index, entries })) {
       if (entries.length <= 2) return;
       const cut = Math.ceil(entries.length / 2);
       entries = entries.slice(cut);
@@ -1707,7 +908,7 @@
   const loadHistory = () => {
     if (!layers.some((l) => l.persist)) return false;
     try {
-      const saved = storage.get("history", "", [historyKey]);
+      const saved = storage.get("history", "");
       const top = saved?.entries?.[saved.index];
       if (!top || top.snap.join("\u0001") !== snapshot().join("\u0001")) return false;
       if (!saved.entries.every((e) => Array.isArray(e.snap) && e.snap.length === layers.length)) return false;
@@ -2471,47 +1672,7 @@
     position: "fixed", left: "12px", bottom: "12px", zIndex: 2147483647, maxWidth: "calc(100vw - 24px)", display: "none",
   });
   const rshadow = readerHost.attachShadow({ mode: "open" });
-  rshadow.innerHTML = `
-    <style>
-      .reader { background:#222; color:#eee; border-radius:8px; font:13px/1.4 system-ui, sans-serif; box-shadow:0 2px 10px #0006; max-width:100% }
-      .rbar { display:flex; flex-wrap:wrap; gap:6px 8px; align-items:center; padding:6px 8px }
-      .rtitle { color:#aaa; font-weight:600 }
-      .rstatus { flex:1 1 220px; min-width:0 }
-      button { all:unset; cursor:pointer; padding:4px 9px; border-radius:5px; color:#eee; background:#444; white-space:nowrap }
-      button:hover { background:#555 }
-      button:focus-visible { outline:2px solid #2a9d8f }
-      button[aria-pressed="true"], button[aria-expanded="true"] { background:#2a9d8f; color:#fff }
-      select, textarea { font:inherit; color:#eee; background:#111; border:1px solid #555; border-radius:4px; padding:2px 4px; box-sizing:border-box }
-      [data-import] { padding:6px 8px; overflow-wrap:anywhere }
-      [data-import-url] { max-width:100%; box-sizing:border-box }
-      [data-export-fallback] { padding:6px 8px }
-      [data-export-fallback] textarea { display:block; width:100%; min-height:5em }
-      [data-export-fallback][hidden] { display:none }
-      .rlist { max-height:40vh; overflow:auto; padding:2px 8px 8px; border-top:1px solid #333 }
-      .rlist[hidden] { display:none }
-      .rlist ul { list-style:none; margin:0; padding:0 0 0 14px; border-left:2px solid #555 }
-      .rlist > ul, .rlist > .rt + ul { padding-left:0; border-left:none }
-      .rlist li button { background:none; padding:3px 6px; text-align:left; white-space:normal }
-      .rlist li button:hover { background:#333 }
-      .rlist small { color:#9ab; margin-left:6px }
-      .rt { color:#aaa; font-weight:600; margin:6px 0 2px }
-      .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap }
-    </style>
-    <div class="reader" role="region" aria-label="anno reading mode">
-      <div class="rbar">
-        <span class="rtitle">anno</span>
-        <span class="rstatus">Hover, tap or Tab to a shape to read its annotation.</span>
-        <button type="button" data-r="contents" aria-expanded="false" aria-controls="rlist">☰ Contents</button>
-        ${exportControls}
-        <button type="button" data-r="hide" aria-pressed="false" title="Hide the annotations to use the page underneath">Hide</button>
-        <button type="button" data-r="edit" title="Back to the editing tools">✎ Edit</button>
-        <button type="button" data-r="close" aria-label="Close anno" title="Close anno">✕</button>
-      </div>
-      ${exportFallback}
-      ${importControls}
-      <div class="rlist" id="rlist" hidden></div>
-      <div class="sr" role="status" aria-live="polite"></div>
-    </div>`;
+  rshadow.innerHTML = readerHTML();
   document.documentElement.appendChild(readerHost);
   const rstatus = rshadow.querySelector(".rstatus");
   const rlive = rshadow.querySelector(".sr");
@@ -2661,17 +1822,16 @@
   };
 
   // ---- Attaching to any container ----
-  const pickedKey = `anno:containers:${pageKey}`;
   const readPicked = () => {
     try {
-      const list = storage.get("containers", "", [pickedKey]);
+      const list = storage.get("containers", "");
       return Array.isArray(list) ? list.filter((x) => typeof x === "string") : [];
     } catch {
       return [];
     }
   };
   const writePicked = () => {
-    storage.set("containers", "", layers.filter((l) => l.picked).map((l) => cssPath(l.img)), pickedKey);
+    storage.set("containers", "", layers.filter((l) => l.picked).map((l) => cssPath(l.img)));
   };
 
   // Layers changed: the saved history no longer lines up, so start it afresh.
@@ -2935,8 +2095,7 @@
   if (!layers.length && !reading) startPick();
   // Forget everything saved for this page: regions, history and picked containers.
   const forgetPage = async () => {
-    const legacy = [historyKey, pickedKey, ...layers.map((l) => storeKey(l.src))];
-    await storage.clearPage(legacy);
+    await storage.clearPage();
   };
 
   window[KEY] = {

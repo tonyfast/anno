@@ -2,13 +2,9 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { sessionRegion, persistentRegions } from "../src/model.js";
 
 const source = readFileSync(new URL("../src/bookmarklet.js", import.meta.url), "utf8");
-const start = source.indexOf("  const sessionSources =");
-const end = source.indexOf("  // The current region", start);
-assert.ok(start >= 0 && end > start);
-const { sessionRegion, persistentRegions } = runInNewContext(`${source.slice(start, end)}
-  ({ sessionRegion, persistentRegions })`);
 
 test("imported roots and descendants retain their URL and are excluded from saved regions", () => {
   const imported = sessionRegion({ label: "imported", children: [{ label: "child", children: [] }] }, "https://example.test/a.json");

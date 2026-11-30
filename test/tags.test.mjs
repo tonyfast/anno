@@ -1,18 +1,10 @@
-import { readFileSync } from "node:fs";
-import { runInNewContext } from "node:vm";
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import * as model from "../src/model.js";
+import { layers } from "../src/state.js";
+import { exportVisual, exportVision } from "../src/export.js";
 
-const source = readFileSync(new URL("../src/bookmarklet.js", import.meta.url), "utf8");
-const slice = (a, b) => {
-  const first = source.indexOf(a), last = source.indexOf(b, first);
-  assert.ok(first >= 0 && last > first);
-  return source.slice(first, last);
-};
-const model = runInNewContext(`${slice("  // Tags are short", "  const number =")}
-  ${slice("  const normalize = ", "  const sessionSources =")}
-  const sessionSources = new Set(); const ROLES = ["group"];
-  ({ cleanTags, normalize })`);
+const { strip } = model;
 
 test("tags are trimmed, de-duplicated and accept comma-separated text or arrays", () => {
   assert.deepEqual(Array.from(model.cleanTags(" a,  b  c ,a,, ")), ["a", "b c"]);
@@ -25,7 +17,6 @@ test("normalize keeps tags and defaults to none", () => {
   assert.deepEqual(Array.from(model.normalize({}).tags), []);
 });
 
-const exportSource = slice("  const strip =", "  // Toolbar lives in a shadow root");
 const region = { shape: "rect", role: "figure", label: "L", tags: ["a b", "<c>"], x: 0.1, y: 0.1, w: 0.5, h: 0.5, children: [] };
 const layer = { tag: "div", name: "C", root: { children: [region] },
   img: { getBoundingClientRect: () => ({ width: 200, height: 100 }) },
@@ -33,10 +24,12 @@ const layer = { tag: "div", name: "C", root: { children: [region] },
 const image = { tag: "img", name: "f.png", root: { children: [region] },
   img: { src: "https://e.test/f.png", naturalWidth: 200, naturalHeight: 100, getBoundingClientRect: () => ({ width: 200, height: 100 }) },
   layer: { getBoundingClientRect: () => ({ width: 200, height: 100 }) } };
-const api = runInNewContext(`${exportSource}\n({ strip, exportVisual, exportVision })`, {
-  layers: [image, layer], URL, document: { title: "T", baseURI: "https://e.test/" }, location: { href: "https://e.test/" },
-  getComputedStyle: () => ({ transform: "none", objectFit: "fill" }), depthColor: () => "#123456",
+layers.push(image, layer);
+Object.assign(globalThis, {
+  document: { title: "T", baseURI: "https://e.test/" }, location: { href: "https://e.test/" },
+  getComputedStyle: () => ({ transform: "none", objectFit: "fill" }),
 });
+const api = { strip, exportVisual, exportVision };
 
 test("tags are exported to JSON, HTML, SVG, COCO and CVAT", () => {
   assert.deepEqual(Array.from(api.strip(region).tags), ["a b", "<c>"]);

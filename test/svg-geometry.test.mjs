@@ -1,13 +1,6 @@
-import { readFileSync } from "node:fs";
-import { runInNewContext } from "node:vm";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-
-const source = readFileSync(new URL("../src/bookmarklet.js", import.meta.url), "utf8");
-const start = source.indexOf("  const annotationBox =");
-const end = source.indexOf("  const createLayer =", start);
-assert.ok(start >= 0 && end > start);
-const annotationBox = runInNewContext(`${source.slice(start, end)}\nannotationBox`);
+import { annotationBox } from "../src/targets.js";
 
 const viewport = { left: 10, top: 20, right: 210, bottom: 220, width: 200, height: 200 };
 const svg = (matrix, box = { x: 0, y: 0, width: 200, height: 100 }) => ({

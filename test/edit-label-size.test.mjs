@@ -1,12 +1,6 @@
-import { readFileSync } from "node:fs";
-import { runInNewContext } from "node:vm";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-
-const source = readFileSync(new URL("../src/bookmarklet.js", import.meta.url), "utf8");
-const match = source.match(/  const editingFontSize = .*;/);
-assert.ok(match, "editing font size calculation is present");
-const size = runInNewContext(`${match[0]}\neditingFontSize`);
+import { editingFontSize as size } from "../src/constants.js";
 
 test("editing label size increases below half the viewport and is capped", () => {
   assert.equal(size(800, 1000), 12);

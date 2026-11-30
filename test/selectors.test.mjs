@@ -1,16 +1,12 @@
-import { readFileSync } from "node:fs";
-import { runInNewContext } from "node:vm";
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import * as targets from "../src/targets.js";
 
-const source = readFileSync(new URL("../src/bookmarklet.js", import.meta.url), "utf8");
-const start = source.indexOf("  const selectorsFor =");
-const end = source.indexOf("  // Saved id for a target", start);
-assert.ok(start >= 0 && end > start);
-
-const run = (document, expr) => runInNewContext(`${source.slice(start, end)}\n${expr}`, {
-  document, CSS: { escape: (v) => String(v) }, cssPath: () => "body > div",
-});
+const run = (document, name) => (...args) => {
+  globalThis.document = document;
+  globalThis.CSS = { escape: (v) => String(v) };
+  return targets[name](...args);
+};
 
 test("entryNode tries src first, then each alternate selector, skipping non-matching ones", () => {
   const node = { closest: () => null };

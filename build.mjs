@@ -3,7 +3,7 @@ import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 
 const { code } = await build({
   entryPoints: ["src/bookmarklet.js"],
-  bundle: false,
+  bundle: true,
   minify: true,
   write: false,
   target: "es2020",

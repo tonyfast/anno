@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { NEW_REGION_ROLE } from "../src/constants.js";
+import { normalize } from "../src/model.js";
 
 const source = readFileSync(new URL("../src/bookmarklet.js", import.meta.url), "utf8");
 const section = (start, end) => {
@@ -9,11 +11,11 @@ const section = (start, end) => {
   assert.ok(first >= 0 && last > first);
   return source.slice(first, last);
 };
-const defaultRole = section('  const NEW_REGION_ROLE =', "\n");
+const defaultRole = `const NEW_REGION_ROLE = ${JSON.stringify(NEW_REGION_ROLE)};`;
 
 test("drawing, adding regions and siblings use the presentation role", () => {
   const draw = section("        drag.region = {", "\n        (drag.found");
-  const add = section("  const addRegion = ", "\n  const strip =");
+  const add = section("  const addRegion = ", "\n  // Toolbar lives in a shadow root");
   const sibling = section("  const addSiblingAfter = ", "\n  const outlineAct =");
   const layer = { root: { children: [] }, save() {} };
   const context = {
@@ -46,10 +48,6 @@ test("new nesting wrappers are presentational and existing roles are unchanged",
 });
 
 test("legacy role normalization remains unchanged", () => {
-  const normalize = section("  const normalize = ", "\n  // The current region");
-  const tags = section("  // Tags are short", "  const number =");
-  const roles = runInNewContext(`${tags}${normalize}
-    [normalize({}).role, normalize({role:"group"}).role, normalize({role:"presentation"}).role];`,
-  { ROLES: ["group", "presentation"] });
-  assert.deepEqual(Array.from(roles), ["group", "group", "presentation"]);
+  const roles = [normalize({}).role, normalize({ role: "group" }).role, normalize({ role: "presentation" }).role];
+  assert.deepEqual(roles, ["group", "group", "presentation"]);
 });

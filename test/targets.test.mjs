@@ -2,11 +2,11 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import * as targets from "../src/targets.js";
 
 const source = readFileSync(new URL("../src/bookmarklet.js", import.meta.url), "utf8");
-const identity = source.slice(source.indexOf("  const replacedSelector ="), source.indexOf("  let tool ="));
 const startup = source.slice(source.indexOf("  // Attach only explicit targets:"), source.indexOf("  onChange();\n  if (loadHistory())"));
-assert.ok(identity.includes("const stableId") && startup.includes("readPicked()"));
+assert.ok(startup.includes("readPicked()"));
 
 const target = (tagName, src = "", attrs = []) => ({
   tagName, src, id: "", attrs, closest: () => null,
@@ -30,13 +30,10 @@ test("targets are explicitly selected or supplied, with duplicate IDs independen
     publishedRegions: (ident) => context.publishedImages.find((entry) => entry.src === ident.id)?.regions,
     readPicked: () => ["#picked"],
     attach: (img, isPicked) => { layers.push({ img, picked: isPicked }); },
-    isReplaced: () => true,
-    cssPath: () => "",
-    entryNode: () => null,
+    ...targets,
   };
-  const ids = runInNewContext(`${identity}
-    const identFor = (node) => isReplaced(node) ? stableId(node) : { id: \`container:\${cssPath(node)}\` };
-    ${startup}
+  globalThis.document = document;
+  const ids = runInNewContext(`${startup}
     [identFor(plain).id, identFor(published).id];`, { ...context, plain, published });
   assert.deepEqual(layers.map((l) => l.img), [seeded, published, picked]);
   assert.equal(layers[2].picked, true);
