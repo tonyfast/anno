@@ -732,8 +732,8 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
   const itemRegion = new WeakMap();
   const itemOf = new Map();
   const OUTLINE_ACTIONS = [
-    ["outdent", "←", "Outdent (Alt+Left)"],
-    ["indent", "→", "Indent under the item above (Alt+Right)"],
+    ["outdent", "←", "Outdent"],
+    ["indent", "→", "Indent under the item above"],
     ["up", "▲", "Move up (Alt+Shift+Up)"],
     ["down", "▼", "Move down (Alt+Shift+Down)"],
     ["focus", "⌖", "Focus this region in the overlay"],
@@ -953,9 +953,9 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
       if (target?.select && target.tagName !== "SELECT") target.select();
       return;
     }
-    // Alt+Shift+Up/Down reorders among siblings; Alt+Left/Right outdents or indents.
+    // Alt+Shift+Up/Down reorders among siblings. Left/Right are left to text editing; use the ← → buttons to outdent or indent.
     const act = e.altKey && {
-      ArrowUp: e.shiftKey && "up", ArrowDown: e.shiftKey && "down", ArrowLeft: "outdent", ArrowRight: "indent",
+      ArrowUp: e.shiftKey && "up", ArrowDown: e.shiftKey && "down",
     }[e.key];
     if (act) {
       e.preventDefault();

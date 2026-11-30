@@ -214,7 +214,7 @@ export const toolbarHTML = () => `
         </div>
       </form>
       <details class="outline-wrap" open>
-        <summary>Outline <small>Enter adds a sibling; Alt+Up/Down changes row; Alt+Left/Right indents</small></summary>
+        <summary>Outline <small>Enter adds a sibling; Alt+Up/Down changes row</small></summary>
         <div class="outline"></div>
       </details>
       <details class="history-wrap">
