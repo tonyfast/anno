@@ -13,7 +13,7 @@ export const createStorage = (pageKey) => {
   const clone = (v) => JSON.parse(JSON.stringify(v));
   const regionPrefix = `anno:${pageKey}|`;
   const fallbackKey = (kind, id) =>
-    kind === "regions" ? `${regionPrefix}${id}` : `anno:${kind}:${pageKey}`;
+    kind === "regions" ? `${regionPrefix}${id}` : kind === "layer" ? `anno:layer:${pageKey}|${id}` : `anno:${kind}:${pageKey}`;
 
   const open = () => new Promise((resolve) => {
     let settled = false;
@@ -100,7 +100,7 @@ export const createStorage = (pageKey) => {
         const doomed = [];
         for (let i = 0; i < localStorage.length; i++) {
           const k = localStorage.key(i);
-          if (k.startsWith(regionPrefix) || k === fallbackKey("history", "") || k === fallbackKey("containers", "")) doomed.push(k);
+          if (k.startsWith(regionPrefix) || k.startsWith(`anno:layer:${pageKey}|`) || k === fallbackKey("history", "") || k === fallbackKey("containers", "")) doomed.push(k);
         }
         doomed.forEach((k) => localStorage.removeItem(k));
       } catch {}

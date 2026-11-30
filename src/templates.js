@@ -92,6 +92,7 @@ export const toolbarHTML = () => `
       .outline .item button { padding:1px 6px }
       .outline button[disabled] { opacity:.3; cursor:default }
       .outline .img-title { color:#aaa; margin:6px 0 2px; font-weight:600; display:flex; gap:8px; align-items:center }
+      .outline .img-title select { max-width:11em }
       .outline .img-title button { margin-left:auto; padding:1px 6px; font-weight:400 }
       .outline .none { color:#999; margin:4px 0 }
       .bulk { display:flex; flex-wrap:wrap; gap:6px 8px; align-items:flex-end; padding-bottom:6px; margin-bottom:6px;

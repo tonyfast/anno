@@ -18,7 +18,8 @@ export const loadPublished = async (globalData, dataURL, dataId) => {
     (region.children === undefined || validRegions(region.children)));
   if (!data || typeof data !== "object" || Array.isArray(data) || !Array.isArray(data.images) ||
       !data.images.every((entry) => entry && typeof entry.src === "string" && validRegions(entry.regions) &&
-        (entry.selectors === undefined || (Array.isArray(entry.selectors) && entry.selectors.every((c) => typeof c === "string"))))) {
+        (entry.role === undefined || typeof entry.role === "string") &&
+          (entry.selectors === undefined || (Array.isArray(entry.selectors) && entry.selectors.every((c) => typeof c === "string"))))) {
     throw new Error("Expected anno JSON with an images array containing src and regions; other export formats are not supported.");
   }
   return data;

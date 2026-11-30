@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as model from "../src/model.js";
 import { layers } from "../src/state.js";
-import { exportVisual, exportVision } from "../src/export.js";
+import * as exporters from "../src/export.js";
+const { exportVisual, exportVision } = exporters;
 
 const { strip } = model;
 
@@ -38,4 +39,16 @@ test("tags are exported to JSON, HTML, SVG, COCO and CVAT", () => {
   assert.match(api.exportVisual("svg").text, /data-anno-tags="a b,&lt;c&gt;"/);
   assert.deepEqual(Array.from(JSON.parse(api.exportVision("coco").text).annotations[0].tags), ["a b", "<c>"]);
   assert.match(api.exportVision("cvat").text, /<attribute name="tags">a b,&lt;c&gt;<\/attribute>/);
+});
+
+test("a container role is exported to JSON and HTML only when set", () => {
+  const { exportAll } = exporters;
+  const withRole = { ...image, role: "figure", src: "https://e.test/f.png", img: { ...image.img } };
+  layers.splice(0, layers.length, withRole);
+  globalThis.document.querySelectorAll = () => [];
+  assert.equal(exportAll().images[0].role, "figure");
+  assert.match(exportVisual("html").text, /<div class="anno-layer" role="figure" aria-label="f\.png"/);
+  layers.splice(0, layers.length, { ...withRole, role: null });
+  assert.equal("role" in exportAll().images[0], false);
+  assert.doesNotMatch(exportVisual("html").text, /anno-layer" role=/);
 });

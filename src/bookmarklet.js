@@ -57,11 +57,10 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
     return;
   }
   const publishedImages = published ? published.images : [];
-  const publishedRegions = (ident, node) => {
-    const entry = publishedImages.find((i) => i && i.src === ident.id) ||
-      (node && publishedImages.find((i) => i && entryNode(i) === node));
-    return entry ? entry.regions : null;
-  };
+  const publishedEntry = (ident, node) =>
+    publishedImages.find((i) => i && i.src === ident.id) ||
+    (node && publishedImages.find((i) => i && entryNode(i) === node)) || null;
+  const publishedRegions = (ident, node) => publishedEntry(ident, node)?.regions || null;
   const flushOnHide = () => storage.flush();
   addEventListener("pagehide", flushOnHide);
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") storage.flush(); });
@@ -87,14 +86,14 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
     const layer = el(
       "div",
       // In reading mode the layer is a plain wrapper: no role and no name, so only the regions are announced.
-      reading ? { "data-anno-layer": "" } : { "data-anno-layer": "", role: "group", "aria-label": layerLabel },
+      { "data-anno-layer": "" },
       { position: "absolute", zIndex: 2147483000, pointerEvents: "auto", touchAction: "none", boxSizing: "border-box", margin: "0", padding: "0", border: "0", minWidth: "0", minHeight: "0", maxWidth: "none", maxHeight: "none" },
     );
     layer.style.setProperty("--anno-edit-label-size", `${editLabelSize}px`);
     parent.appendChild(layer);
 
     const nodeRegion = new WeakMap();
-    const state = { img, inside, layerLabel, name: inside ? describeEl(img) : img.alt || img.getAttribute("aria-label") || src, tag: img.tagName.toLowerCase(), picked: false, parent, layer, root, src, restorePosition, nodes: new Map(), nodeRegion, persist: img.getAttribute("data-anno-persist") !== "false" };
+    const state = { img, inside, layerLabel, role: null, name: inside ? describeEl(img) : img.alt || img.getAttribute("aria-label") || src, tag: img.tagName.toLowerCase(), picked: false, parent, layer, root, src, restorePosition, nodes: new Map(), nodeRegion, persist: img.getAttribute("data-anno-persist") !== "false" };
 
     const place = () => {
       if (inside) {
@@ -276,6 +275,20 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
       storage.set("regions", src, persistentRegions(root.children));
     };
 
+    // The container's own role: unset means a labelled group while editing and a plain wrapper while reading.
+    const validRole = (role) => (ROLES.includes(role) ? role : null);
+    state.applyRole = () => {
+      const role = state.role || (reading ? null : "group");
+      if (role) layer.setAttribute("role", role); else layer.removeAttribute("role");
+      if (role && role !== "presentation") layer.setAttribute("aria-label", layerLabel); else layer.removeAttribute("aria-label");
+    };
+    state.setRole = (role) => {
+      state.role = validRole(role);
+      state.applyRole();
+      onSaved();
+      if (persist) storage.set("layer", src, { role: state.role });
+    };
+
     // Regions come from saved data, else from the element's data-anno-regions JSON.
     const load = (json) => {
       try {
@@ -291,6 +304,10 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
     const fromAttr = load(img.getAttribute("data-anno-regions"));
     // Readers see what was published first; editors see their own saved work first.
     root.children = (reading ? fromPublished || saved : saved || fromPublished) || fromAttr || [];
+    const savedRole = persist ? validRole(storage.get("layer", src)?.role) : null;
+    const publishedRole = validRole(publishedEntry(ident, img)?.role);
+    state.role = (reading ? publishedRole || savedRole : savedRole || publishedRole) || validRole(img.getAttribute("data-anno-role"));
+    state.applyRole();
     render();
 
     // Deepest region containing a point (in layer fractions).
@@ -706,12 +723,19 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
 
     const parts = [];
     layers.forEach((l, i) => {
-      if (layers.length > 1 || l.picked || l.inside) {
+      {
         const title = el("div", { class: "img-title" });
         const name = el("span");
         name.textContent = `${l.inside ? "Container" : "Image"} ${i + 1}: ${l.name}`;
         name.title = l.src;
         title.appendChild(name);
+        const roleSelect = el("select", { name: "o-layer-role", "data-layer": String(i), "aria-label": `Role of the overlay container for ${l.name}`, title: "Role of the overlay container" });
+        const none = el("option", { value: "" });
+        none.textContent = "container role: default";
+        roleSelect.appendChild(none);
+        fillRoleSelect(roleSelect, l.role);
+        if (!l.role) none.selected = true;
+        title.appendChild(roleSelect);
         if (l.picked) {
           const detach = el("button", { type: "button", "data-o-act": "detach", "data-layer": String(i), title: "Remove the overlay from this element (its saved regions are kept)" });
           detach.textContent = "Detach";
@@ -791,6 +815,10 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
     syncFields(region, e.target);
   });
   outlineEl.addEventListener("change", (e) => {
+    if (e.target.name === "o-layer-role") {
+      layers[+e.target.dataset.layer]?.setRole(e.target.value);
+      return;
+    }
     const region = regionOfItem(e);
     if (!region || e.target.name !== "o-level") return;
     const keep = outlineLevelKey;
@@ -1799,13 +1827,7 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
     layers.forEach((l) => {
       css(l.layer, { pointerEvents: reading ? "none" : "auto", touchAction: reading ? "auto" : "none" });
       l.layer.toggleAttribute("data-anno-reading", reading);
-      if (reading) {
-        l.layer.removeAttribute("role");
-        l.layer.removeAttribute("aria-label");
-      } else {
-        l.layer.setAttribute("role", "group");
-        l.layer.setAttribute("aria-label", l.layerLabel);
-      }
+      l.applyRole();
     });
     if (reading) {
       rstatus.textContent = HINT;
@@ -1882,9 +1904,10 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
   const applyEntries = (source, matches) => {
     sessionSources.add(source);
     let addedLayer = false;
-    for (const { node, regions } of matches) {
+    for (const { node, regions, role } of matches) {
       let layer = layers.find((item) => item.img === node);
       if (!layer) { layer = attach(node, false); addedLayer = true; }
+      if (role && !layer.role && ROLES.includes(role)) { layer.role = role; layer.applyRole(); }
       layer.root.children.push(...regions.map((region) => sessionRegion(normalize(region), source)));
       layer.render();
     }
@@ -1901,7 +1924,7 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
     importStatus(`Choose the element for ${entries[0].src}. Tap it, then confirm (Enter).`);
     startPick((node) => {
       const [entry, ...rest] = pendingImport.entries;
-      applyEntries(source, [{ node, regions: entry.regions }]);
+      applyEntries(source, [{ node, regions: entry.regions, role: entry.role }]);
       pendingImport = rest.length ? { source, entries: rest } : null;
       showPending();
       importStatus(pendingImport ? `Reassigned ${entry.src}. ${rest.length} target(s) still unmatched.` : `Reassigned ${entry.src}. All targets placed.`);
@@ -1935,7 +1958,7 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
         if (!node) {
           try { node = entryNode(entry); } catch { node = null; }
         }
-        if (node) matches.push({ node, regions: entry.regions });
+        if (node) matches.push({ node, regions: entry.regions, role: entry.role });
         else missing.push(entry);
       }
       const names = missing.map((entry) => entry.src).join(", ");
