@@ -85,7 +85,8 @@ export const toolbarHTML = () => `
       .outline ul { list-style:none; margin:2px 0 0 6px; padding:0 0 0 10px; border-left:2px solid #555 }
       .outline > ul, .outline > div > ul { margin-left:0; padding-left:0; border-left:none }
       .outline .item { display:flex; flex-wrap:wrap; gap:4px; align-items:center; padding:2px 3px; border-radius:5px }
-      .outline .item[aria-current="true"] { background:#2a9d8f33 }
+      .outline .item[aria-current="true"] { background:#2a9d8f66; outline:2px solid #2a9d8f; outline-offset:-2px }
+      @media (forced-colors:active) { .outline .item[aria-current="true"] { outline:3px solid Highlight } }
       .outline textarea { flex:1 1 130px; min-width:90px; field-sizing:content; resize:none; min-height:24px }
       .outline select { max-width:104px }
       .outline input[type="number"] { width:44px }
@@ -139,7 +140,10 @@ export const toolbarHTML = () => `
       .wrap[data-view="narrow"]:not(.sized), .wrap[data-view="compact"]:not(.sized) { width:min(360px, calc(100vw - 24px)) }
       tbody tr { cursor:pointer }
       tbody tr:hover { background:#333 }
-      tbody tr[aria-current="true"] { background:#2a9d8f55 }
+      tbody tr[aria-current="true"] { background:#2a9d8f66; outline:2px solid #2a9d8f; outline-offset:-2px }
+      tbody tr[aria-current="true"] input:not([type="checkbox"]), tbody tr[aria-current="true"] select, tbody tr[aria-current="true"] textarea { border-color:#2a9d8f; background:#0b1d1b }
+      tbody tr[aria-current="true"] td.shp::before, tbody tr[aria-current="true"] td.pick::before { content:"▶"; color:#2a9d8f; margin-right:4px }
+      @media (forced-colors:active) { tbody tr[aria-current="true"] { outline:3px solid Highlight } }
       .dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:6px }
       .single .img { display:none }
       td.level { text-align:center; color:#aaa }
