@@ -2733,7 +2733,7 @@
         whiteSpace: "normal",
       });
     };
-    const owned = (n) => n.closest("[data-anno-layer], [data-anno-toolbar], [data-anno-pick]");
+    const owned = (n) => n.closest("[data-anno-layer], [data-anno-toolbar], [data-anno-reader], [data-anno-pick]");
     const under = (e) => document.elementsFromPoint(e.clientX, e.clientY).find((n) => n !== document.documentElement && !owned(n)) || null;
 
     const on = (type, fn) => {
@@ -2741,7 +2741,8 @@
       addEventListener(type, fn, true);
     };
     const swallow = (e) => {
-      if (owned(e.composedPath()[0] instanceof Element ? e.composedPath()[0] : document.body)) return false;
+      // Events from inside the toolbar's shadow roots must pass, or screen-reader taps never reach the buttons.
+      if (e.composedPath().some((n) => n instanceof Element && owned(n))) return false;
       e.preventDefault();
       e.stopImmediatePropagation();
       return true;
