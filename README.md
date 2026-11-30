@@ -25,6 +25,8 @@ The reading bar starts collapsed to a small **anno** pill (the status is still a
 
 Rectangles can be rotated (circles cannot). Drag the ↻ handle on the current region (Shift snaps to 15°, double-click resets), press `[` `]` (1°) or `{` `}` (15°), or edit the **Rot°** column. A region turns about the centre of its box and its children turn with it. In anno JSON it is `rotation` in degrees clockwise (omitted when 0); HTML and SVG exports apply it as a transform, COCO gets the rotated corners as the segmentation polygon (`bbox` is the enclosing axis-aligned box), and CVAT gets `rotation` on a `<box>`, or a polygon when a parent is also rotated. Re-levelling a region under or out of a rotated parent resets its rotation.
 
+Each table row and outline item has a **⌖** button that moves keyboard focus from the toolbar to that region in the overlay (making it the current region), so you can nudge, resize or rotate it with the keyboard.
+
 URL imports and edits to them last only until anno closes or the page reloads. Ordinary local regions continue to save in the browser; undo history is session-only while imports are present. New regions drawn inside an import also belong to that session, and saved regions cannot be nested inside a session-only region. Export the combined annotations to keep them. The file's target identifiers must match the current page; unmatched targets are reported. URLs resolve relative to the page, are fetched without credentials, and require CORS permission and a page Content Security Policy that permits the connection.
 
 ## Add anno to your page

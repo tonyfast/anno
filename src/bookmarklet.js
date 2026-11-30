@@ -709,6 +709,14 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
     }
   };
   const layerOf = (region) => layers.find((l) => l.nodes.has(region));
+  // Move keyboard focus from a toolbar control to the region itself in the overlay.
+  const focusRegion = (region) => {
+    if (region !== selected) fromTableDo(() => select(region));
+    const node = layerOf(region)?.nodes.get(region);
+    if (!node) return;
+    node.focus({ preventScroll: true });
+    node.scrollIntoView({ block: "nearest", inline: "nearest" });
+  };
 
   // ---- Outline: the regions as editable nested lists (label, role, level, move, indent) ----
   const itemRegion = new WeakMap();
@@ -718,6 +726,7 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
     ["indent", "→", "Indent under the item above (Alt+Right)"],
     ["up", "▲", "Move up (Alt+Shift+Up)"],
     ["down", "▼", "Move down (Alt+Shift+Down)"],
+    ["focus", "⌖", "Focus this region in the overlay"],
     ["add-child", "+", "Add a nested region"],
     ["remove", "✕", "Remove region and its children"],
   ];
@@ -905,6 +914,7 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
       return;
     }
     const region = regionOfItem(e);
+    if (region && b.dataset.oAct === "focus") return focusRegion(region);
     if (region) outlineAct(region, b.dataset.oAct, false);
   });
   outlineEl.addEventListener("keydown", (e) => {
@@ -1210,7 +1220,7 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
         if (r.shape === "circle") rot.disabled = true;
         rotCell.appendChild(rot);
         const actions = cell("", "act");
-        for (const [act, text, title] of [["add-child", "+", "Add a nested region"], ["duplicate", "⧉", "Duplicate region and its children"], ["remove", "✕", "Remove region and its children"]]) {
+        for (const [act, text, title] of [["focus", "⌖", "Focus this region in the overlay"], ["add-child", "+", "Add a nested region"], ["duplicate", "⧉", "Duplicate region and its children"], ["remove", "✕", "Remove region and its children"]]) {
           const b = el("button", { type: "button", "data-row-act": act, title, "aria-label": `${title} (region ${rowRegions.length})` });
           b.textContent = text;
           if (act === "add-child" && depth + 1 >= MAX_LEVEL) {
@@ -1269,6 +1279,7 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
       tbody.querySelector(`tr[data-row="${rowRegions.indexOf(region)}"] [data-row-act="duplicate"]`)?.focus();
       return;
     }
+    if (act === "focus" && region) return focusRegion(region);
     if (act === "remove" && region) return removeRegion(region);
     if ((act === "move-up" || act === "move-down") && region) {
       const loc = locate(region);
