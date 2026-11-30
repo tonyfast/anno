@@ -35,6 +35,20 @@
     <p><input id="bm-read-code" readonly value="{{READ_HREF}}" style="width:100%" aria-label="anno reading mode bookmark URL"></p>
   </details>
   <p><small>The bookmark only loads <code>bookmarklet.js</code> from this site. A page whose security policy (CSP) blocks external scripts or <code>javascript:</code> links won't run it.</small></p>
+  <details>
+    <summary>Where it won't work</summary>
+    <ul>
+      <li><b>CSP <code>script-src</code>:</b> many sites (GitHub, banks, many news and SaaS sites) refuse the externally hosted script.</li>
+      <li><b>CSP and <code>javascript:</code> URLs:</b> on some sites the bookmark itself is blocked; managed browsers can disable them entirely.</li>
+      <li><b>Trusted Types:</b> sites that require them can reject the markup anno builds for its toolbar and reader.</li>
+      <li><b>Mobile:</b> Android Chrome only runs a bookmarklet typed into the address bar; iOS needs a workaround to add one.</li>
+      <li><b>Frames and shadow DOM:</b> content in cross-origin iframes or closed shadow roots can't be picked.</li>
+      <li><b>Load URL:</b> <code>connect-src</code> and CORS apply to the JSON URL.</li>
+      <li><b>Single-page apps:</b> a re-rendered DOM can remove the overlay or the target; use Reassign to element… and extra <code>selectors</code>.</li>
+      <li><b>Storage:</b> private browsing and some webviews limit IndexedDB and <code>localStorage</code>; export to keep your work.</li>
+    </ul>
+    <p>Workarounds: use the script tag on a page you control, export and import anno JSON (works everywhere), or use a browser extension or separate viewer, which are not bound by the page's CSP.</p>
+  </details>
   <h2>Samples</h2>
   <p>Anno JSON files you can load with <b>Load URL</b> (paste the full URL of the file, or save it next to your page for <code>data-anno-src</code>):</p>
   <ul>

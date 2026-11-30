@@ -70,6 +70,21 @@ Alternatively, embed anno's exported JSON in a separate, non-executing script an
 
 Place the JSON script before anno's script; `data-anno-json` is an element ID, not a URL or CSS selector. When embedding arbitrary JSON, replace `<` inside the JSON with `\u003c` so text such as `</script>` cannot end the script element. Use either `data-anno-json` or `data-anno-src`, not both. `window.__anno_data__` remains supported and takes precedence over either source. Invalid input or a failed fetch is reported and anno does not start.
 
+## Where it won't work
+
+The bookmarklet runs inside someone else's page, so that page and your browser can block it.
+
+- **CSP `script-src`:** many sites (for example GitHub, banks and many news and SaaS sites) refuse the externally hosted `bookmarklet.js`.
+- **CSP and `javascript:` URLs:** on some sites the bookmark itself is blocked. Managed or locked-down browsers can disable `javascript:` URLs entirely.
+- **Trusted Types:** sites that require them can reject the markup anno builds for its toolbar and reader.
+- **Mobile browsers:** Android Chrome only runs a bookmarklet typed into the address bar, and iOS needs a workaround to add one.
+- **Frames and shadow DOM:** content inside cross-origin iframes or closed shadow roots can't be picked or annotated.
+- **Load URL and other network access:** the CSP `connect-src` rule and CORS apply, so a URL must be allowed by the page and, across origins, by the server.
+- **Single-page apps:** a site that re-renders its DOM can remove the overlay or change the target. Use **Reassign to element…** and extra `selectors` to re-attach.
+- **Storage:** private-browsing modes and some embedded webviews limit IndexedDB and `localStorage`, so saved work may not persist. Export to keep it.
+
+Workarounds: add the script tag yourself on a page you control (see above), export and import anno JSON (this works everywhere), or use a browser extension or a separate viewer, which are not bound by the page's CSP. If you build live collaboration on top (for example Yjs over WebRTC), expect more limits: `connect-src` can block the signaling server, some policies and corporate networks block WebRTC (a TURN server helps), and an HTTPS page needs a `wss://` signaling URL.
+
 ## Reading mode
 
 Reading mode shows the annotations without any editing tools, so people can read them the way that suits their device:
