@@ -2652,7 +2652,7 @@
         if (node) matches.push({ node, regions: entry.regions });
         else missing.push(entry.src);
       }
-      if (!matches.length) throw new Error(`No targets from this annotation match the page.${missing.length ? ` Missing: ${missing.join(", ")}` : ""}`);
+      if (!matches.length) throw new Error(`No targets from this annotation match the page.${missing.length ? ` Missing: ${missing.join(", ")}.` : ""} Page layouts differ between desktop and mobile sites, so annotate on the same layout it was made on.`);
       sessionSources.add(source);
       let addedLayer = false;
       for (const { node, regions } of matches) {
