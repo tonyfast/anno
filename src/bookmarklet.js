@@ -88,7 +88,7 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
       "div",
       // In reading mode the layer is a plain wrapper: no role and no name, so only the regions are announced.
       reading ? { "data-anno-layer": "" } : { "data-anno-layer": "", role: "group", "aria-label": layerLabel },
-      { position: "absolute", zIndex: 2147483000, pointerEvents: "auto", touchAction: "none" },
+      { position: "absolute", zIndex: 2147483000, pointerEvents: "auto", touchAction: "none", boxSizing: "border-box", margin: "0", padding: "0", border: "0", minWidth: "0", minHeight: "0", maxWidth: "none", maxHeight: "none" },
     );
     layer.style.setProperty("--anno-edit-label-size", `${editLabelSize}px`);
     parent.appendChild(layer);
@@ -185,6 +185,8 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
             width: pct(region.w),
             height: pct(region.h),
             boxSizing: "border-box",
+            margin: "0",
+            padding: "0",
             pointerEvents: reading || isCurrent ? "auto" : "none",
             // The current region is resizable with CSS `resize`; its size is read back into the model.
             ...(isCurrent
