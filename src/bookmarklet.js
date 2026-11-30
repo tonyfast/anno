@@ -69,6 +69,8 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
   let tool = "rect";
   let active = true;
   let selected = null;
+  // Detached targets, newest last, so a detach can be undone.
+  const detached = [];
   let editLabelSize = 12;
   let onChange = () => {};
   let onSaved = () => {};
@@ -796,6 +798,12 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
     };
 
     const parts = [];
+    if (detached.length) {
+      const last = detached[detached.length - 1];
+      const undoDetachBtn = el("button", { type: "button", "data-o-act": "undo-detach", title: "Reattach the overlay and its regions (Ctrl+Z also works at the start of history)" });
+      undoDetachBtn.textContent = `Undo detach: ${last.name}`;
+      parts.push(undoDetachBtn);
+    }
     layers.forEach((l, i) => {
       {
         const title = el("div", { class: "img-title" });
@@ -911,6 +919,7 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
   outlineEl.addEventListener("click", (e) => {
     const b = e.target.closest?.("[data-o-act]");
     if (!b) return;
+    if (b.dataset.oAct === "undo-detach") return undoDetach();
     if (b.dataset.oAct === "detach") {
       const l = layers[+b.dataset.layer];
       if (l) detachLayer(l);
@@ -1089,7 +1098,7 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
     updateHistoryUI();
     saveHistory();
   };
-  const undo = () => restoreTo(history.index - 1);
+  const undo = () => (history.index <= 0 && detached.length ? undoDetach() : restoreTo(history.index - 1));
   const redo = () => restoreTo(history.index + 1);
 
   const historyList = shadow.querySelector(".history");
@@ -1097,7 +1106,7 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
   const undoBtn = shadow.querySelector('[data-act="undo"]');
   const redoBtn = shadow.querySelector('[data-act="redo"]');
   function updateHistoryUI() {
-    undoBtn.disabled = history.index <= 0;
+    undoBtn.disabled = history.index <= 0 && !detached.length;
     redoBtn.disabled = history.index >= history.entries.length - 1;
     historyCount.textContent = `${history.entries.length} state${history.entries.length === 1 ? "" : "s"}`;
     const items = history.entries.map((entry, i) => {
@@ -2097,6 +2106,7 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
   });
 
   const detachLayer = (l) => {
+    detached.push({ node: l.img, picked: l.picked, name: l.name, regions: JSON.stringify(l.root.children) });
     l.observer.disconnect();
     l.svgObserver?.disconnect();
     l.shapeObserver?.disconnect();
@@ -2106,6 +2116,19 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
     if (selected && !layers.some((x) => x.nodes.has(selected))) selected = null;
     writePicked();
     layersChanged();
+  };
+
+  const undoDetach = () => {
+    const d = detached.pop();
+    if (!d) return false;
+    if (!d.node.isConnected || layers.some((l) => l.img === d.node)) return undoDetach();
+    const layer = attach(d.node, d.picked);
+    layer.root.children = JSON.parse(d.regions).map(normalize);
+    layer.save();
+    layer.render();
+    writePicked();
+    layersChanged();
+    return true;
   };
 
   let pick = null;
