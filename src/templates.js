@@ -173,7 +173,7 @@ export const toolbarHTML = () => `
       <form aria-label="Annotated regions" autocomplete="off">
         <table>
           <thead><tr><th class="pick"></th><th class="img">Layer</th><th title="Nesting depth: 1 = top level">Level</th><th>Shape</th><th title="ARIA role of the region">Role</th><th>Label</th>
-            <th title="% of parent">X</th><th title="% of parent">Y</th><th title="% of parent">W</th><th title="% of parent">H</th><th></th></tr></thead>
+            <th title="% of parent">X</th><th title="% of parent">Y</th><th title="% of parent">W</th><th title="% of parent">H</th><th title="Degrees clockwise (rectangles only)">Rot°</th><th></th></tr></thead>
           <tbody></tbody>
         </table>
         <div class="foot">

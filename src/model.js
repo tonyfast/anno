@@ -17,12 +17,23 @@ export const cleanTags = (value) => {
   return [...new Set(list.filter((t) => typeof t === "string").map((t) => t.trim().replace(/\s+/g, " ")).filter(Boolean))];
 };
 
+// Degrees clockwise in (-180, 180]; anything that is not a finite number is 0.
+export const wrapAngle = (deg) => {
+  if (!Number.isFinite(+deg) || deg === null || deg === "") return 0;
+  const a = ((+deg % 360) + 360) % 360;
+  return +(a > 180 ? a - 360 : a).toFixed(2);
+};
+
+// Only rectangles rotate; a circle keeps its axis-aligned box.
+export const rotationOf = (r) => (r.shape === "circle" ? 0 : wrapAngle(r.rotation));
+
 export const normalize = (r) => {
   const num = (v, d) => (Number.isFinite(+v) ? Math.min(1, Math.max(0, +v)) : d);
   return {
     shape: r.shape === "circle" ? "circle" : "rect",
     role: ROLES.includes(r.role) ? r.role : "group",
     x: num(r.x, 0), y: num(r.y, 0), w: Math.max(num(r.w, 1), 0.001), h: Math.max(num(r.h, 1), 0.001),
+    ...(r.shape !== "circle" && wrapAngle(r.rotation) ? { rotation: wrapAngle(r.rotation) } : {}),
     label: typeof r.label === "string" ? r.label : "",
     tags: cleanTags(r.tags),
     children: Array.isArray(r.children) ? r.children.map(normalize) : [],
@@ -52,7 +63,77 @@ export const strip = (r) => ({
   shape: r.shape,
   role: r.role || "group",
   x: +r.x.toFixed(4), y: +r.y.toFixed(4), w: +r.w.toFixed(4), h: +r.h.toFixed(4),
+  ...(rotationOf(r) ? { rotation: rotationOf(r) } : {}),
   label: r.label,
   ...(cleanTags(r.tags).length ? { tags: cleanTags(r.tags) } : {}),
   children: r.children.map(strip),
 });
+
+// ---- Rotation geometry ----
+// A rotated region turns about the centre of its (unrotated) box, and so do its children. Boxes stay in
+// "flat" pixel space (each child is placed against its parent's unrotated box); `m` is the affine
+// [a, b, c, d, e, f] that carries flat points to the rendered position.
+export const IDENTITY = [1, 0, 0, 1, 0, 0];
+export const compose = (p, q) => [
+  p[0] * q[0] + p[2] * q[1], p[1] * q[0] + p[3] * q[1],
+  p[0] * q[2] + p[2] * q[3], p[1] * q[2] + p[3] * q[3],
+  p[0] * q[4] + p[2] * q[5] + p[4], p[1] * q[4] + p[3] * q[5] + p[5],
+];
+export const apply = (m, x, y) => ({ x: m[0] * x + m[2] * y + m[4], y: m[1] * x + m[3] * y + m[5] });
+export const invert = (m) => {
+  const det = m[0] * m[3] - m[1] * m[2];
+  const a = m[3] / det, b = -m[1] / det, c = -m[2] / det, d = m[0] / det;
+  return [a, b, c, d, -(a * m[4] + c * m[5]), -(b * m[4] + d * m[5])];
+};
+export const rotateAbout = (cx, cy, deg) => {
+  const t = deg * Math.PI / 180, cos = Math.cos(t), sin = Math.sin(t);
+  return [cos, sin, -sin, cos, cx - cos * cx + sin * cy, cy - sin * cx - cos * cy];
+};
+
+// The flat box and rendered transform of `region` inside `parent` ({ x, y, w, h, m }).
+export const placeRegion = (region, parent) => {
+  const box = {
+    x: parent.x + region.x * parent.w, y: parent.y + region.y * parent.h,
+    w: region.w * parent.w, h: region.h * parent.h,
+  };
+  const angle = rotationOf(region);
+  box.m = angle ? compose(parent.m, rotateAbout(box.x + box.w / 2, box.y + box.h / 2, angle)) : parent.m;
+  return box;
+};
+
+export const cornersOf = (box) => [[0, 0], [1, 0], [1, 1], [0, 1]]
+  .map(([u, v]) => apply(box.m, box.x + u * box.w, box.y + v * box.h));
+
+const insideBox = (region, box, p) => {
+  const q = apply(invert(box.m), p.x, p.y);
+  if (region.shape === "circle") {
+    const dx = (q.x - (box.x + box.w / 2)) / (box.w / 2), dy = (q.y - (box.y + box.h / 2)) / (box.h / 2);
+    return dx * dx + dy * dy <= 1;
+  }
+  return q.x >= box.x && q.x <= box.x + box.w && q.y >= box.y && q.y <= box.y + box.h;
+};
+
+// Deepest region under a point given in layer pixels (the topmost sibling wins).
+export const hitRegion = (roots, px, py, width, height) => {
+  let list = roots, parent = { x: 0, y: 0, w: width, h: height, m: IDENTITY }, found = null;
+  for (;;) {
+    let next = null, box = null;
+    for (const r of [...list].reverse()) {
+      const b = placeRegion(r, parent);
+      if (insideBox(r, b, { x: px, y: py })) { next = r; box = b; break; }
+    }
+    if (!next) return found;
+    found = next;
+    parent = box;
+    list = next.children;
+  }
+};
+
+// A layer-pixel point as fractions of the innermost region along `path` (undone through its rotations).
+// `w` and `h` are that region's unrotated size in pixels.
+export const localPoint = (path, px, py, width, height) => {
+  let box = { x: 0, y: 0, w: width, h: height, m: IDENTITY };
+  for (const r of path) box = placeRegion(r, box);
+  const q = apply(invert(box.m), px, py);
+  return { x: (q.x - box.x) / box.w, y: (q.y - box.y) / box.h, w: box.w, h: box.h };
+};

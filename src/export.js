@@ -1,5 +1,5 @@
 import { layers } from "./state.js";
-import { cleanTags, strip } from "./model.js";
+import { cleanTags, strip, rotationOf, placeRegion, cornersOf, apply, IDENTITY } from "./model.js";
 import { selectorsFor } from "./targets.js";
 import { depthColor } from "./constants.js";
 import { el } from "./dom.js";
@@ -23,12 +23,11 @@ export const number = (n) => +n.toPrecision(12);
 export const imageURL = (layer) => layer.tag === "img" ? layer.img.currentSrc || layer.img.src : "";
 
 // Walk in image coordinates, retaining the original nesting for presentation exports.
+// Boxes are flat (unrotated); `m` carries them to where rotation puts them, and `pure` means no ancestor is turned.
 export const walkBoxes = (regions, parent, visit, parentId = null) => {
   regions.forEach((region) => {
-    const box = {
-      x: parent.x + region.x * parent.w, y: parent.y + region.y * parent.h,
-      w: region.w * parent.w, h: region.h * parent.h,
-    };
+    const box = placeRegion(region, { m: IDENTITY, ...parent });
+    box.pure = (parent.m || IDENTITY) === IDENTITY;
     const id = visit(region, box, parentId);
     walkBoxes(region.children, box, visit, id);
   });
@@ -36,7 +35,8 @@ export const walkBoxes = (regions, parent, visit, parentId = null) => {
 
 export const polygonFor = (box) => Array.from({ length: 64 }, (_, i) => {
   const angle = 2 * Math.PI * i / 64;
-  return [number(box.x + box.w * (1 + Math.cos(angle)) / 2), number(box.y + box.h * (1 + Math.sin(angle)) / 2)];
+  const p = apply(box.m || IDENTITY, box.x + box.w * (1 + Math.cos(angle)) / 2, box.y + box.h * (1 + Math.sin(angle)) / 2);
+  return [number(p.x), number(p.y)];
 });
 
 export const imageDataset = () => {
@@ -86,16 +86,18 @@ export const exportVision = (format) => {
   images.forEach((image, index) => {
     image.annotations = [];
     walkBoxes(image.layer.root.children, { x: 0, y: 0, w: image.width, h: image.height }, (region, box) => {
-      const points = region.shape === "circle" ? polygonFor(box) : [
-        [number(box.x), number(box.y)], [number(box.x + box.w), number(box.y)],
-        [number(box.x + box.w), number(box.y + box.h)], [number(box.x), number(box.y + box.h)],
-      ];
+      const points = region.shape === "circle" ? polygonFor(box) : cornersOf(box).map((p) => [number(p.x), number(p.y)]);
+      const xs = points.map((p) => p[0]), ys = points.map((p) => p[1]);
+      const left = Math.min(...xs), top = Math.min(...ys);
+      // CVAT boxes carry their own rotation; a turned ancestor (or a circle) becomes a polygon instead.
+      const cvatBox = region.shape === "rect" && box.pure;
       const annotation = { id: annotations.length + 1, image_id: index + 1, category_id: category(region.label),
-        bbox: [box.x, box.y, box.w, box.h].map(number),
+        bbox: [left, top, Math.max(...xs) - left, Math.max(...ys) - top].map(number),
         area: number(Math.abs(points.reduce((sum, p, i) => {
           const next = points[(i + 1) % points.length];
-          return sum + (p[0] - box.x) * (next[1] - box.y) - (next[0] - box.x) * (p[1] - box.y);
-        }, 0)) / 2), segmentation: [points.flat()], iscrowd: 0, points, label: region.label || "(unlabeled)", tags: cleanTags(region.tags) };
+          return sum + (p[0] - left) * (next[1] - top) - (next[0] - left) * (p[1] - top);
+        }, 0)) / 2), segmentation: [points.flat()], iscrowd: 0, points, label: region.label || "(unlabeled)", tags: cleanTags(region.tags),
+        cvatBox, flat: [box.x, box.y, box.w, box.h].map(number), rotation: rotationOf(region) };
       annotations.push(annotation);
       image.annotations.push(annotation);
     });
@@ -105,7 +107,7 @@ export const exportVision = (format) => {
       info: { description: document.title || "anno annotations" },
       images: images.map((i, index) => ({ id: index + 1, file_name: i.filename, width: i.width, height: i.height, coco_url: i.url })),
       categories: [...categories].map(([name, id]) => ({ id, name, supercategory: "" })),
-      annotations: annotations.map(({ points, label, tags, ...annotation }) => tags.length ? { ...annotation, tags } : annotation),
+      annotations: annotations.map(({ points, label, tags, cvatBox, flat, rotation, ...annotation }) => tags.length ? { ...annotation, tags } : annotation),
     };
     return { text: JSON.stringify(data, null, 2), filename: "anno-coco.json", type: "application/json", omitted };
   }
@@ -114,8 +116,8 @@ export const exportVision = (format) => {
   const tagXML = (a) => a.tags.length ? `<attribute name="tags">${esc(a.tags.join(","))}</attribute>` : "";
   const shapeXML = (a, tag, attrs, order) => `<${tag} label="${esc(a.label)}" ${attrs} occluded="0" z_order="${order}"${a.tags.length ? `>${tagXML(a)}</${tag}>` : "/>"}`;
   const imageXML = images.map((image, index) => `<image id="${index}" name="${esc(image.filename)}" width="${image.width}" height="${image.height}">` +
-    image.annotations.map((a, order) => a.points.length === 4
-      ? shapeXML(a, "box", `xtl="${a.bbox[0]}" ytl="${a.bbox[1]}" xbr="${number(a.bbox[0] + a.bbox[2])}" ybr="${number(a.bbox[1] + a.bbox[3])}"`, order)
+    image.annotations.map((a, order) => a.cvatBox
+      ? shapeXML(a, "box", `xtl="${a.flat[0]}" ytl="${a.flat[1]}" xbr="${number(a.flat[0] + a.flat[2])}" ybr="${number(a.flat[1] + a.flat[3])}"${a.rotation ? ` rotation="${a.rotation}"` : ""}`, order)
       : shapeXML(a, "polygon", `points="${a.points.map((p) => p.join(",")).join(";")}"`, order)).join("") + "</image>").join("");
   return { text: `<?xml version="1.0" encoding="utf-8"?>\n<annotations><version>1.1</version><meta><task><name>${esc(document.title || "anno annotations")}</name><size>${images.length}</size><mode>annotation</mode><labels>${labels}</labels></task></meta>${imageXML}</annotations>`,
     filename: "annotations.xml", type: "application/xml", omitted };
@@ -136,12 +138,13 @@ export const svgFor = (visuals) => {
   const esc = escapeMarkup;
   const regionSVG = (regions, parent, depth) => regions.map((r) => {
     const box = { x: parent.x + r.x * parent.w, y: parent.y + r.y * parent.h, w: r.w * parent.w, h: r.h * parent.h };
+    const turn = rotationOf(r) ? ` transform="rotate(${rotationOf(r)} ${number(box.x + box.w / 2)} ${number(box.y + box.h / 2)})"` : "";
     const color = depthColor(depth), id = `clip-${++clipId}`;
     const shape = r.shape === "circle"
       ? `<ellipse cx="${number(box.x + box.w / 2)}" cy="${number(box.y + box.h / 2)}" rx="${number(box.w / 2)}" ry="${number(box.h / 2)}"/>`
       : `<rect x="${number(box.x)}" y="${number(box.y)}" width="${number(box.w)}" height="${number(box.h)}"/>`;
     const tags = cleanTags(r.tags);
-    return `<g role="${esc(r.role || "group")}"${tags.length ? ` data-anno-tags="${esc(tags.join(","))}"` : ""} aria-label="${esc(r.label || `${r.shape} region`)}"><title>${esc(r.label || `${r.shape} region`)}</title>` +
+    return `<g${turn} role="${esc(r.role || "group")}"${tags.length ? ` data-anno-tags="${esc(tags.join(","))}"` : ""} aria-label="${esc(r.label || `${r.shape} region`)}"><title>${esc(r.label || `${r.shape} region`)}</title>` +
       `<g fill="none" stroke="${color}" stroke-width="2">${shape}</g>` +
       `<clipPath id="${id}"><rect x="${number(box.x)}" y="${number(box.y)}" width="${number(box.w)}" height="${number(box.h)}"/></clipPath>` +
       (r.label ? `<text x="${number(box.x + 3)}" y="${number(box.y + 13)}" clip-path="url(#${id})" fill="${color}" font-family="sans-serif" font-size="12">${esc(r.label)}</text>` : "") +
@@ -172,7 +175,7 @@ export const exportVisual = (format) => {
     const level = role === "heading" ? ` aria-level="${Math.min(depth + 1, 6)}"` : "";
     const tags = cleanTags(r.tags);
     const tagAttr = tags.length ? ` data-anno-tags="${escapeMarkup(tags.join(","))}"` : "";
-    const style = `left:${r.x * 100}%;top:${r.y * 100}%;width:${r.w * 100}%;height:${r.h * 100}%;--color:${depthColor(depth)};--radius:${r.shape === "circle" ? "50%" : "2px"}`;
+    const style = `left:${r.x * 100}%;top:${r.y * 100}%;width:${r.w * 100}%;height:${r.h * 100}%;${rotationOf(r) ? `transform:rotate(${rotationOf(r)}deg);` : ""}--color:${depthColor(depth)};--radius:${r.shape === "circle" ? "50%" : "2px"}`;
     const label = r.label ? `<span class="anno-label"${named ? ' aria-hidden="true"' : ""}>${escapeMarkup(r.label)}</span>` : "";
     return `<div class="anno-region" data-anno-region="${escapeMarkup(r.shape)}" data-anno-level="${depth + 1}" role="${escapeMarkup(role)}"${name}${level}${tagAttr}${focus} style="${style}">${label}${regionHTML(r.children, depth + 1)}</div>`;
   }).join("");

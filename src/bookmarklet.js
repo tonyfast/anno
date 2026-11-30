@@ -5,7 +5,8 @@ import { MIN_PX, MAX_LEVEL, NEW_REGION_ROLE, editingFontSize, COLORS, depthColor
 import { css, el, markCurrent, pct, describeEl } from "./dom.js";
 import { ROLE_GROUPS, ROLES, fillRoleSelect, roleOptions } from "./roles.js";
 import {
-  insideRegion, cleanTags, normalize, sessionSources, sessionRegion, persistentRegions, heightOf, contains, strip,
+  cleanTags, normalize, sessionSources, sessionRegion, persistentRegions, heightOf, contains, strip,
+  rotationOf, wrapAngle, hitRegion, localPoint,
 } from "./model.js";
 import {
   replacedSelector, idBase, stableId, NO_CHILDREN, isReplaced, cssPath, selectorsFor, candidateNode, entryNode,
@@ -131,11 +132,14 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
       state.shapeObserver = new ResizeObserver(() => {
         // CSS resize writes pixel sizes inline; ours are percentages. Anything else is just layout.
         if (!node.style.width.endsWith("px") && !node.style.height.endsWith("px")) return;
+        // Bounding boxes include rotation; the layout sizes do not.
+        const turned = rotationOf(region) !== 0;
         const pr = host.getBoundingClientRect();
         const nr = node.getBoundingClientRect();
-        if (!pr.width || !pr.height) return;
-        const w = Math.min(Math.max(nr.width / pr.width, 0.001), 1 - region.x);
-        const h = Math.min(Math.max(nr.height / pr.height, 0.001), 1 - region.y);
+        const [pw, ph, nw, nh] = turned ? [host.offsetWidth, host.offsetHeight, node.offsetWidth, node.offsetHeight] : [pr.width, pr.height, nr.width, nr.height];
+        if (!pw || !ph) return;
+        const w = Math.min(Math.max(nw / pw, 0.001), 1 - region.x);
+        const h = Math.min(Math.max(nh / ph, 0.001), 1 - region.y);
         if (Math.abs(w - region.w) < 5e-4 && Math.abs(h - region.h) < 5e-4) return;
         Object.assign(region, { w, h });
         css(node, { width: pct(w), height: pct(h) });
@@ -186,6 +190,7 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
             boxSizing: "border-box",
             margin: "0",
             padding: "0",
+            ...(rotationOf(region) ? { transform: `rotate(${rotationOf(region)}deg)`, transformOrigin: "50% 50%" } : {}),
             pointerEvents: reading || isCurrent ? "auto" : "none",
             // The current region is resizable with CSS `resize`; its size is read back into the model.
             ...(isCurrent
@@ -218,6 +223,15 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
           });
           handle.textContent = "✥";
           node.appendChild(handle);
+          if (region.shape === "rect") {
+            const spin = el("div", { "data-anno-rotate": "", "aria-hidden": "true", title: "Drag to rotate (Shift snaps to 15°; double-click resets)" }, {
+              position: "absolute", left: "50%", top: "3px", marginLeft: "-9px", width: "18px", height: "18px", boxSizing: "border-box",
+              font: "13px/18px system-ui, sans-serif", textAlign: "center", color: "#fff", background: color,
+              borderRadius: "50%", cursor: "grab", pointerEvents: "auto", userSelect: "none", touchAction: "none",
+            });
+            spin.textContent = "↻";
+            node.appendChild(spin);
+          }
         }
         markCurrent(node, isCurrent);
         if (reading && region === pinned) node.setAttribute("data-anno-pinned", "");
@@ -310,18 +324,14 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
     state.applyRole();
     render();
 
+    const layerSize = () => {
+      const rect = layer.getBoundingClientRect();
+      return { rect, w: rect.width || 1, h: rect.height || 1 };
+    };
     // Deepest region containing a point (in layer fractions).
     const hit = (px, py) => {
-      let list = root.children;
-      let found = null;
-      for (;;) {
-        const next = [...list].reverse().find((r) => insideRegion(r, px, py));
-        if (!next) return found;
-        found = next;
-        px = (px - next.x) / next.w;
-        py = (py - next.y) / next.h;
-        list = next.children;
-      }
+      const { w, h } = layerSize();
+      return hitRegion(root.children, px * w, py * h, w, h);
     };
 
     const pathTo = (target) => {
@@ -338,16 +348,10 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
       return path;
     };
 
-    // Pointer position as fractions of the innermost region along `path`.
+    // Pointer position as fractions of the innermost region along `path` (with its size in pixels).
     const toLocal = (e, path) => {
-      const rect = layer.getBoundingClientRect();
-      let x = (e.clientX - rect.left) / rect.width;
-      let y = (e.clientY - rect.top) / rect.height;
-      for (const r of path) {
-        x = (x - r.x) / r.w;
-        y = (y - r.y) / r.h;
-      }
-      return { x, y };
+      const { rect, w, h } = layerSize();
+      return localPoint(path, e.clientX - rect.left, e.clientY - rect.top, w, h);
     };
 
     const layerPoint = (e) => {
@@ -358,17 +362,20 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
     let drag = null;
     layer.addEventListener("pointerdown", (e) => {
       if (reading || !active || e.button !== 0 || e.target.closest("[contenteditable]")) return;
-      const current = selected && state.nodes.get(selected);
-      if (current) {
-        const r = current.getBoundingClientRect();
-        const onCorner = e.clientX > r.right - 18 && e.clientX <= r.right + 2 && e.clientY > r.bottom - 18 && e.clientY <= r.bottom + 2;
-        if (onCorner) return;
-      }
+      const cur = currentPoint(e);
+      if (cur && cur.px > cur.w - 18 && cur.px <= cur.w + 2 && cur.py > cur.h - 18 && cur.py <= cur.h + 2) return;
       e.preventDefault();
       e.stopPropagation();
       document.activeElement?.blur?.();
       const p = layerPoint(e);
       const deepest = hit(p.x, p.y);
+
+      // Rotating: drag the round handle on the current rectangle.
+      if (selected && e.target.closest?.("[data-anno-rotate]")) {
+        drag = { spin: selected, parentPath: parentPathOf(selected), sx: e.clientX, sy: e.clientY, moved: false };
+        layer.setPointerCapture(e.pointerId);
+        return;
+      }
 
       // Moving: grab the handle or the edge of the current region, or Alt-drag any region.
       let mover = null;
@@ -376,10 +383,8 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
       else if (e.altKey && deepest) mover = deepest;
       if (mover) {
         if (mover !== selected) select(mover);
-        const loc = locate(mover);
-        const parentRegion = loc && loc.chain[loc.chain.length - 2];
-        const rect = (parentRegion ? state.nodes.get(parentRegion) : layer).getBoundingClientRect();
-        drag = { move: mover, rect, sx: e.clientX, sy: e.clientY, ox: mover.x, oy: mover.y, moved: false };
+        const parentPath = parentPathOf(mover);
+        drag = { move: mover, parentPath, start: toLocal(e, parentPath), sx: e.clientX, sy: e.clientY, ox: mover.x, oy: mover.y, moved: false };
         layer.setPointerCapture(e.pointerId);
         return;
       }
@@ -389,16 +394,26 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
       layer.setPointerCapture(e.pointerId);
     });
 
+    const parentPathOf = (region) => {
+      const path = pathTo(region);
+      path.pop();
+      return path;
+    };
+    // The pointer in the current region's own frame, in pixels (so rotation does not matter).
+    const currentPoint = (e) => {
+      if (!selected || !state.nodes.has(selected)) return null;
+      const p = toLocal(e, pathTo(selected));
+      return { px: p.x * p.w, py: p.y * p.h, w: p.w, h: p.h };
+    };
+
     // Within a few pixels of the current region's outline (not its resize corner).
     const onEdge = (e) => {
-      const node = selected && state.nodes.get(selected);
-      if (!node) return false;
-      const r = node.getBoundingClientRect();
+      const c = currentPoint(e);
+      if (!c) return false;
       const band = 7;
-      const inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
-      if (!inside) return false;
-      const nearEdge = e.clientX - r.left < band || r.right - e.clientX < band || e.clientY - r.top < band || r.bottom - e.clientY < band;
-      const inCorner = e.clientX > r.right - 18 && e.clientY > r.bottom - 18;
+      if (c.px < 0 || c.px > c.w || c.py < 0 || c.py > c.h) return false;
+      const nearEdge = c.px < band || c.w - c.px < band || c.py < band || c.h - c.py < band;
+      const inCorner = c.px > c.w - 18 && c.py > c.h - 18;
       return nearEdge && !inCorner;
     };
 
@@ -411,8 +426,23 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
         if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 3) return;
         drag.moved = true;
         const region = drag.move;
-        setBox(region, "x", drag.ox + (e.clientX - drag.sx) / drag.rect.width);
-        setBox(region, "y", drag.oy + (e.clientY - drag.sy) / drag.rect.height);
+        const now = toLocal(e, drag.parentPath);
+        setBox(region, "x", drag.ox + now.x - drag.start.x);
+        setBox(region, "y", drag.oy + now.y - drag.start.y);
+        fromTableDo(() => render());
+        syncBox(region);
+        return;
+      }
+      if (drag.spin) {
+        if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 3) return;
+        drag.moved = true;
+        const region = drag.spin;
+        const p = toLocal(e, drag.parentPath);
+        // Angle of the pointer around the region's centre, with "straight up" as 0°.
+        const dx = (p.x - (region.x + region.w / 2)) * p.w, dy = (p.y - (region.y + region.h / 2)) * p.h;
+        let angle = Math.atan2(dy, dx) * 180 / Math.PI + 90;
+        if (e.shiftKey) angle = Math.round(angle / 15) * 15;
+        setRotation(region, angle);
         fromTableDo(() => render());
         syncBox(region);
         return;
@@ -440,7 +470,7 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
       if (!drag) return;
       const d = drag;
       drag = null;
-      if (d.move) {
+      if (d.move || d.spin) {
         if (d.moved) state.save();
         return;
       }
@@ -513,6 +543,16 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
         e.stopPropagation();
         return editLabel(state, region);
       }
+      const turn = { "[": -1, "]": 1, "{": -15, "}": 15 }[e.key];
+      if (turn && region.shape === "rect") {
+        e.preventDefault();
+        e.stopPropagation();
+        setRotation(region, rotationOf(region) + turn);
+        state.save();
+        render();
+        refocus(region);
+        return;
+      }
       const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
       if (!d) return;
       e.preventDefault();
@@ -532,6 +572,12 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
 
     layer.addEventListener("dblclick", (e) => {
       if (!active || reading) return;
+      if (selected && e.target.closest?.("[data-anno-rotate]")) {
+        setRotation(selected, 0);
+        state.save();
+        render();
+        return;
+      }
       const p = layerPoint(e);
       const found = hit(p.x, p.y);
       if (found) editLabel(state, found);
@@ -643,12 +689,23 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
     if (k === pos) region[k] = Math.min(Math.max(v, 0), 1 - region[size]);
     else region[k] = Math.min(Math.max(v, 0.001), 1 - region[pos]);
   };
+  // Rotation in degrees clockwise (rectangles only; 0 removes it).
+  const setRotation = (region, deg) => {
+    if (region.shape === "circle") return;
+    const a = wrapAngle(deg);
+    if (a) region.rotation = a; else delete region.rotation;
+  };
   // Show a region's current box in its table row without rebuilding the table.
   const syncBox = (region) => {
     const tr = tbody.querySelector(`tr[data-row="${rowRegions.indexOf(region)}"]`);
     for (const k of BOX_KEYS) {
       const input = tr?.querySelector(`input[name="${k}"]`);
       if (input) input.value = String(+(region[k] * 100).toFixed(1));
+    }
+    const spin = tr?.querySelector('input[name="rotation"]');
+    if (spin) {
+      spin.value = String(rotationOf(region));
+      spin.disabled = region.shape === "circle";
     }
   };
   const layerOf = (region) => layers.find((l) => l.nodes.has(region));
@@ -1143,6 +1200,15 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
           box.dataset.label = k.toUpperCase();
           box.appendChild(num);
         }
+        const rotCell = cell("", "box rot");
+        rotCell.dataset.label = "Rot°";
+        const rot = el("input", {
+          type: "number", name: "rotation", min: "-180", max: "180", step: "1",
+          "aria-label": `Rotation of region ${rowRegions.length}, degrees clockwise`,
+        });
+        rot.value = String(rotationOf(r));
+        if (r.shape === "circle") rot.disabled = true;
+        rotCell.appendChild(rot);
         const actions = cell("", "act");
         for (const [act, text, title] of [["add-child", "+", "Add a nested region"], ["duplicate", "⧉", "Duplicate region and its children"], ["remove", "✕", "Remove region and its children"]]) {
           const b = el("button", { type: "button", "data-row-act": act, title, "aria-label": `${title} (region ${rowRegions.length})` });
@@ -1160,7 +1226,7 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
     });
     if (!rows.length) {
       const tr = el("tr", {}, { cursor: "default" });
-      const td = el("td", { colspan: "11" });
+      const td = el("td", { colspan: "12" });
       td.className = "empty";
       td.textContent = "No regions yet. Drag on an image to draw one.";
       tr.appendChild(td);
@@ -1288,7 +1354,15 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
     if (!l || e.target.type === "checkbox") return;
     if (e.target.name === "label") region.label = e.target.value.trim();
     else if (e.target.name === "tags") region.tags = cleanTags(e.target.value);
-    else if (e.target.name === "shape") region.shape = e.target.value;
+    else if (e.target.name === "shape") {
+      region.shape = e.target.value;
+      if (region.shape === "circle") delete region.rotation;
+      syncBox(region);
+    } else if (e.target.name === "rotation") {
+      const v = e.target.valueAsNumber;
+      if (!Number.isFinite(v)) return;
+      setRotation(region, v);
+    }
     else if (e.target.name === "role") region.role = e.target.value;
     else if (BOX_KEYS.includes(e.target.name)) {
       const v = e.target.valueAsNumber / 100;
@@ -1305,6 +1379,8 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
     if (!region) return;
     if (BOX_KEYS.includes(e.target.name)) {
       e.target.value = String(+(region[e.target.name] * 100).toFixed(1));
+    } else if (e.target.name === "rotation") {
+      e.target.value = String(rotationOf(region));
     } else if (e.target.name === "level") {
       const keepFocus = levelKey;
       levelKey = false;
@@ -1357,6 +1433,8 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
     const target = Math.min(Math.max(level, 1), MAX_LEVEL - heightOf(region) + 1);
     if (target === loc.chain.length) return false;
 
+    // Boxes are carried between parents without rotation maths, so a turned ancestor on either side drops the turn.
+    const turned = (chain) => chain.some((a) => rotationOf(a));
     // Box in image fractions, then in the new parent's frame.
     let box = { x: region.x, y: region.y, w: region.w, h: region.h };
     for (const a of loc.chain.slice(0, -1).reverse()) {
@@ -1371,6 +1449,7 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
       alert("A saved region cannot be nested inside a session-only imported region.");
       return false;
     }
+    if (turned(loc.chain.slice(0, -1)) || turned(newChain)) delete region.rotation;
     for (const a of newChain) {
       box = { x: (box.x - a.x) / a.w, y: (box.y - a.y) / a.h, w: box.w / a.w, h: box.h / a.h };
     }
