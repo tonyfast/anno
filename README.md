@@ -123,6 +123,10 @@ Region coordinates are fractions of their parent. For inline SVGs with a `viewBo
 - `src/install.html`: install page template
 - `build.mjs`: minifies with esbuild, builds the loader bookmark and writes `dist/`
 
+## Tags
+
+Each region can carry free-form **tags** (comma separated in the table and outline). They are saved with the region, appear in the reader contents, and are exported as `"tags": [...]` in anno JSON and COCO annotations, `data-anno-tags` on HTML and SVG regions, and a `tags` attribute on CVAT boxes and polygons. Tags never change roles or accessible names.
+
 ## Deploy
 
 Pushing to `main` builds the site and publishes `dist/` to GitHub Pages (`.github/workflows/pages.yml`).
