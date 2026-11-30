@@ -179,7 +179,8 @@
       region && typeof region === "object" && !Array.isArray(region) &&
       (region.children === undefined || validRegions(region.children)));
     if (!data || typeof data !== "object" || Array.isArray(data) || !Array.isArray(data.images) ||
-        !data.images.every((entry) => entry && typeof entry.src === "string" && validRegions(entry.regions))) {
+        !data.images.every((entry) => entry && typeof entry.src === "string" && validRegions(entry.regions) &&
+          (entry.selectors === undefined || (Array.isArray(entry.selectors) && entry.selectors.every((c) => typeof c === "string"))))) {
       throw new Error("Expected anno JSON with an images array containing src and regions; other export formats are not supported.");
     }
     return data;
@@ -195,8 +196,9 @@
     return;
   }
   const publishedImages = published ? published.images : [];
-  const publishedRegions = (ident) => {
-    const entry = publishedImages.find((i) => i && i.src === ident.id);
+  const publishedRegions = (ident, node) => {
+    const entry = publishedImages.find((i) => i && i.src === ident.id) ||
+      (node && publishedImages.find((i) => i && entryNode(i) === node));
     return entry ? entry.regions : null;
   };
   const flushOnHide = () => storage.flush();
@@ -327,6 +329,52 @@
       parts.unshift(same.length > 1 ? `${tag}:nth-of-type(${same.indexOf(n) + 1})` : tag);
     }
     return parts.join(" > ");
+  };
+
+  // Container targets are exported with several selectors, most specific first, so a page whose
+  // markup differs (another device or layout) can still match one of them.
+  const selectorsFor = (node) => {
+    const unique = (sel) => {
+      try { const found = document.querySelectorAll(sel); return found.length === 1 && found[0] === node; } catch { return false; }
+    };
+    const tag = node.tagName.toLowerCase();
+    const classes = [...node.classList].filter((c) => !/^\d|\d{3,}/.test(c)).map((c) => `.${CSS.escape(c)}`);
+    const attrs = ["role", "aria-label", "name", "itemprop", "data-testid", "data-id"]
+      .filter((a) => node.getAttribute(a)).map((a) => `[${a}="${CSS.escape(node.getAttribute(a))}"]`);
+    let anchor = null;
+    for (let a = node.parentElement; a && a !== document.documentElement; a = a.parentElement) {
+      if (a.id && document.querySelectorAll(`#${CSS.escape(a.id)}`).length === 1) { anchor = `#${CSS.escape(a.id)}`; break; }
+    }
+    const candidates = [
+      node.id && `#${CSS.escape(node.id)}`,
+      ...attrs.map((a) => `${tag}${a}`),
+      ...attrs,
+      classes.length && `${tag}${classes.join("")}`,
+      classes.length && classes.join(""),
+      ...classes.map((c) => `${tag}${c}`),
+      ...classes,
+      anchor && classes.length && `${anchor} ${tag}${classes.join("")}`,
+      anchor && `${anchor} > ${tag}`,
+      cssPath(node),
+    ];
+    return [...new Set(candidates.filter(Boolean))].filter(unique).slice(0, 8);
+  };
+  const candidateNode = (candidate) => {
+    const sel = candidate.startsWith("container:") ? candidate.slice(10) : candidate;
+    try {
+      const n = document.querySelector(sel);
+      return n && !n.closest("[data-anno-layer], [data-anno-toolbar], [data-anno-reader]") ? n : null;
+    } catch { return null; }
+  };
+  // An entry's selectors are tried in order after its src; the first that matches wins.
+  const entryNode = (entry) => {
+    const alternates = Array.isArray(entry.selectors) ? entry.selectors.filter((c) => typeof c === "string") : [];
+    const list = entry.src.startsWith("container:") ? [entry.src, ...alternates] : alternates;
+    for (const candidate of list) {
+      const n = candidateNode(candidate);
+      if (n) return n;
+    }
+    return null;
   };
 
   // Saved id for a target: images, SVGs, canvases and videos use their source/id; any other
@@ -577,7 +625,7 @@
     const oldKeys = [storeKey(src)];
     if (src === ident.legacy || src === img.tagName.toLowerCase()) oldKeys.push(storeKey(ident.legacy));
     const saved = persist && load(JSON.stringify(storage.get("regions", src, oldKeys)));
-    const fromPublished = load(JSON.stringify(publishedRegions(ident) || null));
+    const fromPublished = load(JSON.stringify(publishedRegions(ident, img) || null));
     const fromAttr = load(img.getAttribute("data-anno-regions"));
     // Readers see what was published first; editors see their own saved work first.
     root.children = (reading ? fromPublished || saved : saved || fromPublished) || fromAttr || [];
@@ -891,7 +939,10 @@
   const exportAll = () => ({
     page: location.href,
     title: document.title,
-    images: layers.map((l) => ({ src: l.src, tag: l.tag, regions: l.root.children.map(strip) })),
+    images: layers.map((l) => {
+      const selectors = l.src.startsWith("container:") ? selectorsFor(l.img) : [];
+      return { src: l.src, ...(selectors.length ? { selectors } : {}), tag: l.tag, regions: l.root.children.map(strip) };
+    }),
   });
 
   const escapeMarkup = (value) => String(value)
@@ -2689,13 +2740,8 @@
       const matches = [], missing = [];
       for (const entry of data.images) {
         let node = targets.get(entry.src);
-        if (!node && entry.src.startsWith("container:")) {
-          try {
-            node = document.querySelector(entry.src.slice(10));
-          } catch {
-            throw new Error(`Invalid target selector: ${entry.src}`);
-          }
-          if (node?.closest("[data-anno-layer], [data-anno-toolbar], [data-anno-reader]")) node = null;
+        if (!node) {
+          try { node = entryNode(entry); } catch { node = null; }
         }
         if (node) matches.push({ node, regions: entry.regions });
         else missing.push(entry);
@@ -2837,7 +2883,7 @@
   });
   document.querySelectorAll(replacedSelector).forEach((n) => {
     if (n.closest("[data-anno-layer], [data-anno-toolbar], [data-anno-reader]") || layers.some((l) => l.img === n)) return;
-    const regions = publishedRegions(identFor(n));
+    const regions = publishedRegions(identFor(n), n);
     if (Array.isArray(regions) && regions.length) attach(n, false);
   });
   for (const selector of readPicked()) {
@@ -2848,12 +2894,9 @@
   }
   // Containers named in published annotations ("container:<css path>") are attached too.
   for (const entry of publishedImages) {
-    const path = entry && typeof entry.src === "string" && entry.src.startsWith("container:") ? entry.src.slice(10) : null;
-    if (!path) continue;
-    try {
-      const node = document.querySelector(path);
-      if (node && !node.closest("[data-anno-layer], [data-anno-toolbar]") && !layers.some((l) => l.img === node)) attach(node, false);
-    } catch {}
+    if (!entry || typeof entry.src !== "string") continue;
+    const node = entryNode(entry);
+    if (node && !layers.some((l) => l.img === node)) attach(node, false);
   }
   onChange();
   if (loadHistory()) updateHistoryUI();

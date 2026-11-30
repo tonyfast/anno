@@ -32,6 +32,7 @@ test("targets are explicitly selected or supplied, with duplicate IDs independen
     attach: (img, isPicked) => { layers.push({ img, picked: isPicked }); },
     isReplaced: () => true,
     cssPath: () => "",
+    entryNode: () => null,
   };
   const ids = runInNewContext(`${identity}
     const identFor = (node) => isReplaced(node) ? stableId(node) : { id: \`container:\${cssPath(node)}\` };
