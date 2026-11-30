@@ -144,7 +144,7 @@ export const svgFor = (visuals) => {
       ? `<ellipse cx="${number(box.x + box.w / 2)}" cy="${number(box.y + box.h / 2)}" rx="${number(box.w / 2)}" ry="${number(box.h / 2)}"/>`
       : `<rect x="${number(box.x)}" y="${number(box.y)}" width="${number(box.w)}" height="${number(box.h)}"/>`;
     const tags = cleanTags(r.tags);
-    return `<g${turn} role="${esc(r.role || "group")}"${tags.length ? ` data-anno-tags="${esc(tags.join(","))}"` : ""} aria-label="${esc(r.label || `${r.shape} region`)}"><title>${esc(r.label || `${r.shape} region`)}</title>` +
+    return `<g${turn} role="${esc(r.role || "group")}"${tags.length ? ` data-anno-tags="${esc(tags.join(","))}"` : ""} ${r.label ? ` aria-label="${esc(r.label)}"` : ""}>${r.label ? `<title>${esc(r.label)}</title>` : ""}` +
       `<g fill="none" stroke="${color}" stroke-width="2">${shape}</g>` +
       `<clipPath id="${id}"><rect x="${number(box.x)}" y="${number(box.y)}" width="${number(box.w)}" height="${number(box.h)}"/></clipPath>` +
       (r.label ? `<text x="${number(box.x + 3)}" y="${number(box.y + 13)}" clip-path="url(#${id})" fill="${color}" font-family="sans-serif" font-size="12">${esc(r.label)}</text>` : "") +
@@ -170,7 +170,7 @@ export const exportVisual = (format) => {
     const role = r.role || "group";
     const presentation = role === "presentation";
     const named = !unnamedRoles.has(role);
-    const name = named ? ` aria-label="${escapeMarkup(r.label || `${r.shape} region`)}"` : "";
+    const name = named && r.label ? ` aria-label="${escapeMarkup(r.label)}"` : "";
     const focus = presentation ? "" : ' tabindex="0"';
     const level = role === "heading" ? ` aria-level="${Math.min(depth + 1, 6)}"` : "";
     const tags = cleanTags(r.tags);

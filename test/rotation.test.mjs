@@ -48,3 +48,15 @@ test("exports carry the turn: JSON, COCO polygon, CVAT box rotation, SVG transfo
   assert.match(exportVision("cvat").text, /xtl="50" ytl="25" xbr="150" ybr="75" rotation="90"/);
   assert.match(svgFor([{ layer, width: 200, height: 100 }]), /<g transform="rotate\(90 100 50\)"/);
 });
+
+test("exports do not invent an aria-label for unlabelled regions", async () => {
+  const { svgFor, exportVisual } = await import("../src/export.js");
+  const r = model.normalize({ shape: "rect", x: 0, y: 0, w: 0.5, h: 0.5 });
+  const layer = { tag: "div", name: "C", root: { children: [r] },
+    layer: { getBoundingClientRect: () => ({ width: 200, height: 100 }) }, img: {} };
+  layers.splice(0, layers.length, layer);
+  assert.doesNotMatch(svgFor([{ layer, width: 200, height: 100 }]), /rect region|<title>/);
+  assert.doesNotMatch(exportVisual("html").text, /rect region|data-anno-region="rect"[^>]*aria-label/);
+  r.label = "L";
+  assert.match(svgFor([{ layer, width: 200, height: 100 }]), /aria-label="L"><title>L<\/title>/);
+});
