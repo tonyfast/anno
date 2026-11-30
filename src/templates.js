@@ -227,6 +227,8 @@ export const readerHTML = () => `
       .rbar { display:flex; flex-wrap:wrap; gap:6px 8px; align-items:center; padding:6px 8px }
       .rtitle { color:#aaa; font-weight:600 }
       .rstatus { flex:1 1 220px; min-width:0 }
+      .reader[data-collapsed] .rbar { padding:3px; gap:0 }
+      .reader[data-collapsed] .rbar > :not([data-r="collapse"]), .reader[data-collapsed] [data-import], .reader[data-collapsed] [data-export-fallback], .reader[data-collapsed] .rlist { display:none !important }
       button { all:unset; cursor:pointer; padding:4px 9px; border-radius:5px; color:#eee; background:#444; white-space:nowrap }
       button:hover { background:#555 }
       button:focus-visible { outline:2px solid #2a9d8f }
@@ -249,7 +251,7 @@ export const readerHTML = () => `
     </style>
     <div class="reader" role="region" aria-label="anno reading mode">
       <div class="rbar">
-        <span class="rtitle">anno</span>
+        <button type="button" data-r="collapse" aria-expanded="true" title="Collapse or expand the reading bar">▾ anno</button>
         <span class="rstatus">Hover, tap or Tab to a shape to read its annotation.</span>
         <button type="button" data-r="contents" aria-expanded="false" aria-controls="rlist">☰ Contents</button>
         ${exportControls}

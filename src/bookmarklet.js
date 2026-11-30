@@ -1709,6 +1709,19 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
   const rlist = rshadow.querySelector(".rlist");
   const rhide = rshadow.querySelector('[data-r="hide"]');
   const rcontents = rshadow.querySelector('[data-r="contents"]');
+  const rpanel = rshadow.querySelector(".reader");
+  const rcollapse = rshadow.querySelector('[data-r="collapse"]');
+  const COLLAPSE_KEY = "anno:reader-collapsed";
+  const setCollapsed = (on, save) => {
+    rpanel.toggleAttribute("data-collapsed", on);
+    rcollapse.setAttribute("aria-expanded", String(!on));
+    rcollapse.textContent = on ? "▸ anno" : "▾ anno";
+    if (save) try { localStorage.setItem(COLLAPSE_KEY, on ? "1" : "0"); } catch {}
+  };
+  // The reading bar starts collapsed to a small pill unless the reader expanded it before.
+  let startCollapsed = true;
+  try { startCollapsed = localStorage.getItem(COLLAPSE_KEY) !== "0"; } catch {}
+  setCollapsed(startCollapsed, false);
   const HINT = "Hover, tap or Tab to a shape to read its annotation.";
 
   const nameOf = (r) => r.label || `${r.shape} region`;
@@ -1799,7 +1812,8 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
     if (b.dataset.exportAction) return handleExport(rshadow, b);
     const region = listRegion.get(b);
     if (region) return goTo(region);
-    if (b.dataset.r === "contents") {
+    if (b.dataset.r === "collapse") setCollapsed(!rpanel.hasAttribute("data-collapsed"), true);
+    else if (b.dataset.r === "contents") {
       const open = rlist.hidden;
       rlist.hidden = !open;
       b.setAttribute("aria-expanded", String(open));

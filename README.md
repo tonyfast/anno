@@ -21,6 +21,8 @@ Start anno on the page, open **Load URL** in the editing panel or reading bar, e
 
 The overlay container has its own ARIA role. Pick it with **container role** in the outline (saved with the page), set `data-anno-role` on the target element, or give an image entry in anno JSON a `role`. Reading mode leaves it unset unless one is given; editing uses `group`.
 
+The reading bar starts collapsed to a small **anno** pill (the status is still announced to screen readers); use it to expand the status and buttons. The choice is remembered in this browser.
+
 URL imports and edits to them last only until anno closes or the page reloads. Ordinary local regions continue to save in the browser; undo history is session-only while imports are present. New regions drawn inside an import also belong to that session, and saved regions cannot be nested inside a session-only region. Export the combined annotations to keep them. The file's target identifiers must match the current page; unmatched targets are reported. URLs resolve relative to the page, are fetched without credentials, and require CORS permission and a page Content Security Policy that permits the connection.
 
 ## Add anno to your page
