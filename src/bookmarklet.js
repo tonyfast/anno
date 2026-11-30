@@ -78,7 +78,10 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
     // an image-like element gets an overlay on top of it, hosted by its parent.
     const inside = !isReplaced(img);
     const parent = inside ? img : containerFor(img);
-    const restorePosition = getComputedStyle(parent).position === "static" ? parent : null;
+    // A static body is left alone: positioning it would move absolutely positioned children
+    // (browser image documents centre the image that way). The layer then sits in page coordinates.
+    const pageHosted = !inside && parent === document.body && getComputedStyle(parent).position === "static";
+    const restorePosition = !pageHosted && getComputedStyle(parent).position === "static" ? parent : null;
     if (restorePosition) restorePosition.style.position = "relative";
 
     const src = ident.id;
@@ -108,6 +111,10 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
         return;
       }
       const ir = annotationBox(img);
+      if (pageHosted) {
+        css(layer, { left: `${ir.left + scrollX}px`, top: `${ir.top + scrollY}px`, width: `${ir.width}px`, height: `${ir.height}px`, clipPath: ir.clip });
+        return;
+      }
       const pr = parent.getBoundingClientRect();
       css(layer, {
         left: `${ir.left - pr.left - parent.clientLeft + parent.scrollLeft}px`,
