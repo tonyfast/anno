@@ -280,6 +280,7 @@
       role: ROLES.includes(r.role) ? r.role : "group",
       x: num(r.x, 0), y: num(r.y, 0), w: Math.max(num(r.w, 1), 0.001), h: Math.max(num(r.h, 1), 0.001),
       label: typeof r.label === "string" ? r.label : "",
+      tags: cleanTags(r.tags),
       children: Array.isArray(r.children) ? r.children.map(normalize) : [],
       ...(sessionSources.has(r._annoSource) ? { _annoSource: r._annoSource } : {}),
     };
@@ -933,6 +934,7 @@
     role: r.role || "group",
     x: +r.x.toFixed(4), y: +r.y.toFixed(4), w: +r.w.toFixed(4), h: +r.h.toFixed(4),
     label: r.label,
+    ...(cleanTags(r.tags).length ? { tags: cleanTags(r.tags) } : {}),
     children: r.children.map(strip),
   });
 
@@ -949,6 +951,11 @@
     .replace(/[^\u0009\u000a\u000d\u0020-\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/gu, "\ufffd")
     .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;").replace(/'/g, "&apos;");
+  // Tags are short free-form strings, unique and stored in the order given.
+  const cleanTags = (value) => {
+    const list = Array.isArray(value) ? value : typeof value === "string" ? value.split(",") : [];
+    return [...new Set(list.filter((t) => typeof t === "string").map((t) => t.trim().replace(/\s+/g, " ")).filter(Boolean))];
+  };
   const number = (n) => +n.toPrecision(12);
   const imageURL = (layer) => layer.tag === "img" ? layer.img.currentSrc || layer.img.src : "";
 
@@ -1024,7 +1031,7 @@
           area: number(Math.abs(points.reduce((sum, p, i) => {
             const next = points[(i + 1) % points.length];
             return sum + (p[0] - box.x) * (next[1] - box.y) - (next[0] - box.x) * (p[1] - box.y);
-          }, 0)) / 2), segmentation: [points.flat()], iscrowd: 0, points, label: region.label || "(unlabeled)" };
+          }, 0)) / 2), segmentation: [points.flat()], iscrowd: 0, points, label: region.label || "(unlabeled)", tags: cleanTags(region.tags) };
         annotations.push(annotation);
         image.annotations.push(annotation);
       });
@@ -1034,16 +1041,18 @@
         info: { description: document.title || "anno annotations" },
         images: images.map((i, index) => ({ id: index + 1, file_name: i.filename, width: i.width, height: i.height, coco_url: i.url })),
         categories: [...categories].map(([name, id]) => ({ id, name, supercategory: "" })),
-        annotations: annotations.map(({ points, label, ...annotation }) => annotation),
+        annotations: annotations.map(({ points, label, tags, ...annotation }) => tags.length ? { ...annotation, tags } : annotation),
       };
       return { text: JSON.stringify(data, null, 2), filename: "anno-coco.json", type: "application/json", omitted };
     }
     const esc = escapeMarkup;
-    const labels = [...categories.keys()].map((name) => `<label><name>${esc(name)}</name><type>any</type><attributes/></label>`).join("");
+    const labels = [...categories.keys()].map((name) => `<label><name>${esc(name)}</name><type>any</type><attributes><attribute><name>tags</name><mutable>False</mutable><input_type>text</input_type><default_value></default_value><values></values></attribute></attributes></label>`).join("");
+    const tagXML = (a) => a.tags.length ? `<attribute name="tags">${esc(a.tags.join(","))}</attribute>` : "";
+    const shapeXML = (a, tag, attrs, order) => `<${tag} label="${esc(a.label)}" ${attrs} occluded="0" z_order="${order}"${a.tags.length ? `>${tagXML(a)}</${tag}>` : "/>"}`;
     const imageXML = images.map((image, index) => `<image id="${index}" name="${esc(image.filename)}" width="${image.width}" height="${image.height}">` +
       image.annotations.map((a, order) => a.points.length === 4
-        ? `<box label="${esc(a.label)}" xtl="${a.bbox[0]}" ytl="${a.bbox[1]}" xbr="${number(a.bbox[0] + a.bbox[2])}" ybr="${number(a.bbox[1] + a.bbox[3])}" occluded="0" z_order="${order}"/>`
-        : `<polygon label="${esc(a.label)}" points="${a.points.map((p) => p.join(",")).join(";")}" occluded="0" z_order="${order}"/>`).join("") + "</image>").join("");
+        ? shapeXML(a, "box", `xtl="${a.bbox[0]}" ytl="${a.bbox[1]}" xbr="${number(a.bbox[0] + a.bbox[2])}" ybr="${number(a.bbox[1] + a.bbox[3])}"`, order)
+        : shapeXML(a, "polygon", `points="${a.points.map((p) => p.join(",")).join(";")}"`, order)).join("") + "</image>").join("");
     return { text: `<?xml version="1.0" encoding="utf-8"?>\n<annotations><version>1.1</version><meta><task><name>${esc(document.title || "anno annotations")}</name><size>${images.length}</size><mode>annotation</mode><labels>${labels}</labels></task></meta>${imageXML}</annotations>`,
       filename: "annotations.xml", type: "application/xml", omitted };
   };
@@ -1067,7 +1076,8 @@
       const shape = r.shape === "circle"
         ? `<ellipse cx="${number(box.x + box.w / 2)}" cy="${number(box.y + box.h / 2)}" rx="${number(box.w / 2)}" ry="${number(box.h / 2)}"/>`
         : `<rect x="${number(box.x)}" y="${number(box.y)}" width="${number(box.w)}" height="${number(box.h)}"/>`;
-      return `<g role="${esc(r.role || "group")}" aria-label="${esc(r.label || `${r.shape} region`)}"><title>${esc(r.label || `${r.shape} region`)}</title>` +
+      const tags = cleanTags(r.tags);
+      return `<g role="${esc(r.role || "group")}"${tags.length ? ` data-anno-tags="${esc(tags.join(","))}"` : ""} aria-label="${esc(r.label || `${r.shape} region`)}"><title>${esc(r.label || `${r.shape} region`)}</title>` +
         `<g fill="none" stroke="${color}" stroke-width="2">${shape}</g>` +
         `<clipPath id="${id}"><rect x="${number(box.x)}" y="${number(box.y)}" width="${number(box.w)}" height="${number(box.h)}"/></clipPath>` +
         (r.label ? `<text x="${number(box.x + 3)}" y="${number(box.y + 13)}" clip-path="url(#${id})" fill="${color}" font-family="sans-serif" font-size="12">${esc(r.label)}</text>` : "") +
@@ -1096,9 +1106,11 @@
       const name = named ? ` aria-label="${escapeMarkup(r.label || `${r.shape} region`)}"` : "";
       const focus = presentation ? "" : ' tabindex="0"';
       const level = role === "heading" ? ` aria-level="${Math.min(depth + 1, 6)}"` : "";
+      const tags = cleanTags(r.tags);
+      const tagAttr = tags.length ? ` data-anno-tags="${escapeMarkup(tags.join(","))}"` : "";
       const style = `left:${r.x * 100}%;top:${r.y * 100}%;width:${r.w * 100}%;height:${r.h * 100}%;--color:${depthColor(depth)};--radius:${r.shape === "circle" ? "50%" : "2px"}`;
       const label = r.label ? `<span class="anno-label"${named ? ' aria-hidden="true"' : ""}>${escapeMarkup(r.label)}</span>` : "";
-      return `<div class="anno-region" data-anno-region="${escapeMarkup(r.shape)}" data-anno-level="${depth + 1}" role="${escapeMarkup(role)}"${name}${level}${focus} style="${style}">${label}${regionHTML(r.children, depth + 1)}</div>`;
+      return `<div class="anno-region" data-anno-region="${escapeMarkup(r.shape)}" data-anno-level="${depth + 1}" role="${escapeMarkup(role)}"${name}${level}${tagAttr}${focus} style="${style}">${label}${regionHTML(r.children, depth + 1)}</div>`;
     }).join("");
     const content = visuals.map(({ layer, width, height }) => {
       const url = imageURL(layer);
@@ -1218,6 +1230,8 @@
       [data-import-url] { max-width:100%; box-sizing:border-box }
       input:focus, select:focus, textarea:focus { outline:2px solid #2a9d8f; border-color:transparent }
       textarea[name="label"] { width:110px; min-height:24px; resize:vertical; display:block }
+      input[name="tags"] { width:110px; box-sizing:border-box; display:block; margin-top:2px }
+      input[name="o-tags"] { flex:1 1 100px; min-width:80px }
       input[type="number"] { width:54px }
       input[name="level"] { width:44px }
       .outline-wrap { padding:6px 8px 10px; border-top:1px solid #333 }
@@ -1282,7 +1296,7 @@
       [data-view="narrow"] td.shp, [data-view="compact"] td.shp { order:2; display:flex; align-items:center; flex:1 1 auto; padding-left:0 !important }
       [data-view="narrow"] td.act, [data-view="compact"] td.act { order:3; margin-left:auto }
       [data-view="narrow"] td.lab, [data-view="compact"] td.lab { order:4; flex:1 0 100% }
-      [data-view="narrow"] textarea[name="label"], [data-view="compact"] textarea[name="label"] { width:100%; box-sizing:border-box }
+      [data-view="narrow"] textarea[name="label"], [data-view="compact"] textarea[name="label"], [data-view="narrow"] input[name="tags"], [data-view="compact"] input[name="tags"] { width:100%; box-sizing:border-box }
       [data-view="narrow"] td.box { order:5; flex:1 1 20%; min-width:0 }
       [data-view="narrow"] td.box::before { content:attr(data-label); display:block; font-size:10px; color:#999 }
       [data-view="narrow"] td.box input { width:100% }
@@ -1455,7 +1469,11 @@
           "aria-label": "Level", title: `Nesting level (1 to ${maxLevel})`,
         });
         level.value = String(depth + 1);
-        item.append(label, role, level);
+        const tags = el("input", {
+          type: "text", name: "o-tags", placeholder: "tags, comma separated", "aria-label": `Tags, level ${depth + 1}`,
+        });
+        tags.value = cleanTags(r.tags).join(", ");
+        item.append(label, role, level, tags);
         if (r._annoSource) {
           const source = el("small");
           source.textContent = `Session source: ${r._annoSource}`;
@@ -1513,7 +1531,7 @@
 
   // Keep the matching fields in the table row and the outline item equal without rebuilding either.
   const syncFields = (region, source) => {
-    const values = { label: region.label || "", role: region.role || "group", shape: region.shape };
+    const values = { label: region.label || "", tags: cleanTags(region.tags).join(", "), role: region.role || "group", shape: region.shape };
     const tr = tbody.querySelector(`tr[data-row="${rowRegions.indexOf(region)}"]`);
     const item = itemOf.get(region);
     for (const [name, value] of Object.entries(values)) {
@@ -1563,6 +1581,7 @@
     if (!l) return;
     if (e.target.name === "o-label") region.label = e.target.value.trim();
     else if (e.target.name === "o-role") region.role = e.target.value;
+    else if (e.target.name === "o-tags") region.tags = cleanTags(e.target.value);
     else return;
     fromTableDo(() => l.render());
     l.save();
@@ -1641,7 +1660,7 @@
     snap.flatMap((json) => {
       const out = [];
       const walk = (list, d) => list.forEach((r) => {
-        out.push({ d, label: r.label, role: r.role, shape: r.shape, box: [r.x, r.y, r.w, r.h].map((v) => +v.toFixed(4)).join() });
+        out.push({ d, label: r.label, tags: (r.tags || []).join(), role: r.role, shape: r.shape, box: [r.x, r.y, r.w, r.h].map((v) => +v.toFixed(4)).join() });
         walk(r.children, d + 1);
       });
       walk(JSON.parse(json), 0);
@@ -1665,6 +1684,7 @@
     const x = a[changed[0]], y = b[changed[0]];
     if (x.label !== y.label) return { kind: "label", text: `Label: ${y.label ? `“${y.label.slice(0, 24)}”` : "(empty)"}` };
     if (x.role !== y.role) return { kind: "edit", text: `Role: ${y.role}` };
+    if (x.tags !== y.tags) return { kind: "edit", text: `Tags: ${y.tags || "none"}` };
     if (x.shape !== y.shape) return { kind: "edit", text: `Shape: ${y.shape}` };
     return { kind: "edit", text: `Moved or resized “${(y.label || y.shape).slice(0, 24)}”` };
   };
@@ -1877,7 +1897,11 @@
           name: "label", rows: "1", placeholder: "label", "aria-label": `Label of region ${rowRegions.length}`,
         });
         input.value = r.label || "";
-        text.appendChild(input);
+        const tagInput = el("input", {
+          type: "text", name: "tags", placeholder: "tags", "aria-label": `Tags of region ${rowRegions.length}`,
+        });
+        tagInput.value = cleanTags(r.tags).join(", ");
+        text.append(input, tagInput);
         for (const k of ["x", "y", "w", "h"]) {
           const num = el("input", {
             type: "number", name: k, min: k === "w" || k === "h" ? "0.1" : "0", max: "100", step: "0.1",
@@ -2032,6 +2056,7 @@
     const l = region && layerOf(region);
     if (!l || e.target.type === "checkbox") return;
     if (e.target.name === "label") region.label = e.target.value.trim();
+    else if (e.target.name === "tags") region.tags = cleanTags(e.target.value);
     else if (e.target.name === "shape") region.shape = e.target.value;
     else if (e.target.name === "role") region.role = e.target.value;
     else if (BOX_KEYS.includes(e.target.name)) {
@@ -2527,6 +2552,11 @@
         if (r.role && r.role !== "group") {
           const small = el("small");
           small.textContent = r.role;
+          b.appendChild(small);
+        }
+        if (cleanTags(r.tags).length) {
+          const small = el("small");
+          small.textContent = `tags: ${cleanTags(r.tags).join(", ")}`;
           b.appendChild(small);
         }
         listRegion.set(b, r);

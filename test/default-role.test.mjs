@@ -47,7 +47,8 @@ test("new nesting wrappers are presentational and existing roles are unchanged",
 
 test("legacy role normalization remains unchanged", () => {
   const normalize = section("  const normalize = ", "\n  // The current region");
-  const roles = runInNewContext(`${normalize}
+  const tags = section("  // Tags are short", "  const number =");
+  const roles = runInNewContext(`${tags}${normalize}
     [normalize({}).role, normalize({role:"group"}).role, normalize({role:"presentation"}).role];`,
   { ROLES: ["group", "presentation"] });
   assert.deepEqual(Array.from(roles), ["group", "group", "presentation"]);
