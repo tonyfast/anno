@@ -178,7 +178,8 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
             "data-anno-region": region.shape,
             "data-anno-level": depth + 1,
             role: region.role || "group",
-            ...(textLeaf ? {} : { "aria-label": region.label || `${region.shape} region` }),
+            // Readers get no invented name: without a label the region stays unnamed.
+            ...(textLeaf || (reading && !region.label) ? {} : { "aria-label": region.label || `${region.shape} region` }),
             tabindex: "0",
           },
           {
