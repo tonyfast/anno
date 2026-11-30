@@ -174,6 +174,8 @@ export const toolbarHTML = () => `
     <div class="panel">
       ${exportFallback}
       ${importControls}
+      <details class="table-wrap outline-wrap">
+        <summary>Table <small>Shape, tags, box, rotation and bulk edit</small></summary>
       <form aria-label="Annotated regions" autocomplete="off">
         <table>
           <thead><tr><th class="pick"></th><th class="img">Layer</th><th title="Nesting depth: 1 = top level">Level</th><th>Shape</th><th title="ARIA role of the region">Role</th><th>Label</th>
@@ -213,6 +215,7 @@ export const toolbarHTML = () => `
           </div>
         </div>
       </form>
+      </details>
       <details class="outline-wrap" open>
         <summary>Outline <small>Enter adds a sibling; Alt+Up/Down changes row</small></summary>
         <div class="outline"></div>
