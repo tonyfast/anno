@@ -1,5 +1,5 @@
 import { build } from "esbuild";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 
 const { code } = await build({
   entryPoints: ["src/bookmarklet.js"],
@@ -28,6 +28,7 @@ const escapeAttr = (s) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
 
 await mkdir("dist", { recursive: true });
 await writeFile("dist/bookmarklet.js", code + "\n");
+await cp("samples", "dist/samples", { recursive: true, filter: (file) => !file.endsWith(".DS_Store") });
 await writeFile("dist/loader.txt", href + "\n");
 await writeFile("dist/loader-read.txt", readHref + "\n");
 await writeFile(

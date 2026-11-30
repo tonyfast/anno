@@ -35,6 +35,13 @@
     <p><input id="bm-read-code" readonly value="{{READ_HREF}}" style="width:100%" aria-label="anno reading mode bookmark URL"></p>
   </details>
   <p><small>The bookmark only loads <code>bookmarklet.js</code> from this site. A page whose security policy (CSP) blocks external scripts or <code>javascript:</code> links won't run it.</small></p>
+  <h2>Samples</h2>
+  <p>Anno JSON files you can load with <b>Load URL</b> (paste the full URL of the file, or save it next to your page for <code>data-anno-src</code>):</p>
+  <ul>
+    <li><a href="samples/jeff/episode1.json">Jeff the Land Shark, episode 1</a>: for the desktop <a href="https://www.webtoons.com/en/super-hero/jeff-the-land-shark/episode-1/viewer?title_no=10560&amp;episode_no=1">Webtoons viewer</a> (targets <code>#_imageList</code>).</li>
+    <li><a href="samples/unflattened/page2.json">Unflattened, page 2</a>: annotations for an SVG with the id <code>svg1</code>.</li>
+  </ul>
+
   <h2>Add anno to your page</h2>
   <p>To start anno in edit mode without the bookmarklet, add this after the content you want to annotate, just before <code>&lt;/body&gt;</code>:</p>
   <pre><code>&lt;script src="https://tonyfast.github.io/anno/bookmarklet.js"&gt;&lt;/script&gt;</code></pre>
