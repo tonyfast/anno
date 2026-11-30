@@ -15,6 +15,12 @@ The script is far too long to be a `javascript:` bookmark, so the bookmark is a 
 
 A page whose Content Security Policy blocks external scripts or `javascript:` URLs won't run it. For those, a browser extension or userscript would be the way to go.
 
+### Load annotations with the bookmarklet
+
+Start anno on the page, open **Load URL** in the editing panel or reading bar, enter the URL of an anno JSON export, and choose **Load annotations**. Repeat with other URLs; regions for the same target are appended rather than replacing existing annotations. The source URLs are listed in the panel and identified in the outline and reader contents. The same URL can be loaded once per session.
+
+URL imports and edits to them last only until anno closes or the page reloads. Ordinary local regions continue to save in the browser; undo history is session-only while imports are present. New regions drawn inside an import also belong to that session, and saved regions cannot be nested inside a session-only region. Export the combined annotations to keep them. The file's target identifiers must match the current page; unmatched targets are reported. URLs resolve relative to the page, are fetched without credentials, and require CORS permission and a page Content Security Policy that permits the connection.
+
 ## Add anno to your page
 
 To load anno directly, add this script tag after the content you want to annotate, just before `</body>`:

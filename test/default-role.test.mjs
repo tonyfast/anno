@@ -19,7 +19,7 @@ test("drawing, adding regions and siblings use the presentation role", () => {
   const context = {
     tool: "rect", drag: {}, layer, selected: null,
     select: (region) => { context.selected = region; },
-    locate: () => ({ list: layer.root.children, layer }),
+    locate: (region) => ({ list: layer.root.children, layer, chain: [region] }),
     focusItem() {},
   };
   const result = runInNewContext(`${defaultRole}

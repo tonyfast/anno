@@ -16,6 +16,7 @@
   let reading =
     window.__anno_mode__ === "read" || scriptMode === "read" || document.documentElement.getAttribute("data-anno-mode") === "read";
   let pinned = null;
+  let destroyed = false;
 
   // Visible keyboard focus for regions (they sit in the page, outside the toolbar's shadow root).
   const focusStyle = document.createElement("style");
@@ -278,8 +279,19 @@
       x: num(r.x, 0), y: num(r.y, 0), w: Math.max(num(r.w, 1), 0.001), h: Math.max(num(r.h, 1), 0.001),
       label: typeof r.label === "string" ? r.label : "",
       children: Array.isArray(r.children) ? r.children.map(normalize) : [],
+      ...(sessionSources.has(r._annoSource) ? { _annoSource: r._annoSource } : {}),
     };
   };
+
+  const sessionSources = new Set();
+  const sessionRegion = (region, source) => {
+    region._annoSource = source;
+    region.children.forEach((child) => sessionRegion(child, source));
+    return region;
+  };
+  const persistentRegions = (regions) => regions
+    .filter((region) => !region._annoSource)
+    .map((region) => ({ ...region, children: persistentRegions(region.children) }));
 
   // The current region is flagged with aria-current, on its table row and on the image.
   const markCurrent = (node, on) => {
@@ -549,7 +561,7 @@
     state.save = () => {
       onSaved();
       if (!persist) return;
-      storage.set("regions", src, root.children, storeKey(src));
+      storage.set("regions", src, persistentRegions(root.children), storeKey(src));
     };
 
     // Regions come from saved data, else from the element's data-anno-regions JSON.
@@ -681,6 +693,7 @@
       if (!drag.region) {
         if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < MIN_PX) return;
         drag.region = { shape: tool, role: NEW_REGION_ROLE, x: 0, y: 0, w: 0.001, h: 0.001, label: "", children: [] };
+        if (drag.found?._annoSource) drag.region._annoSource = drag.found._annoSource;
         (drag.found ? drag.found.children : root.children).push(drag.region);
       }
       const cur = toLocal(e, drag.path);
@@ -860,6 +873,7 @@
   // Adds a default-sized region inside `parent`, or at the top level of `layer`.
   const addRegion = (layer, parent) => {
     const region = { shape: tool, role: NEW_REGION_ROLE, x: 0.25, y: 0.25, w: 0.5, h: 0.5, label: "", children: [] };
+    if (parent?._annoSource) region._annoSource = parent._annoSource;
     (parent ? parent.children : layer.root.children).push(region);
     layer.save();
     select(region);
@@ -1067,6 +1081,13 @@
     <button type="button" data-export-action="copy" title="Copy the selected export as a data URI">Copy data URI</button>`;
   const exportFallback = `<div data-export-fallback hidden><label>Clipboard unavailable. Select and copy the data URI:
     <textarea data-export-uri readonly aria-label="Export data URI"></textarea></label></div>`;
+  const importControls = `<details data-import>
+    <summary>Load URL</summary>
+    <label>Annotation JSON URL <input data-import-url type="url" placeholder="https://example.com/annotations.json"></label>
+    <button type="button" data-import-load>Load annotations</button>
+    <div data-import-status role="status" aria-live="polite"></div>
+    <div data-import-sources></div>
+  </details>`;
   const handleExport = (root, button) => {
     try {
       const result = prepareExport(root.querySelector("[data-export-format]").value);
@@ -1137,6 +1158,8 @@
       [data-export-fallback] { padding:6px; color:#eee }
       [data-export-fallback] textarea { display:block; width:100%; min-height:5em }
       [data-export-fallback][hidden] { display:none }
+      [data-import] { padding:6px 8px; overflow-wrap:anywhere }
+      [data-import-url] { max-width:100%; box-sizing:border-box }
       input:focus, select:focus, textarea:focus { outline:2px solid #2a9d8f; border-color:transparent }
       textarea[name="label"] { width:110px; min-height:24px; resize:vertical; display:block }
       input[type="number"] { width:54px }
@@ -1243,6 +1266,7 @@
     </div>
     <div class="panel">
       ${exportFallback}
+      ${importControls}
       <form aria-label="Annotated regions" autocomplete="off">
         <table>
           <thead><tr><th class="pick"></th><th class="img">Layer</th><th title="Nesting depth: 1 = top level">Level</th><th>Shape</th><th title="ARIA role of the region">Role</th><th>Label</th>
@@ -1376,6 +1400,11 @@
         });
         level.value = String(depth + 1);
         item.append(label, role, level);
+        if (r._annoSource) {
+          const source = el("small");
+          source.textContent = `Session source: ${r._annoSource}`;
+          item.appendChild(source);
+        }
 
         const disabled = {
           outdent: depth === 0,
@@ -1448,6 +1477,8 @@
     const loc = locate(region);
     if (!loc) return;
     const sibling = { shape: tool, role: NEW_REGION_ROLE, x: 0.25, y: 0.25, w: 0.5, h: 0.5, label: "", children: [] };
+    const parent = loc.chain[loc.chain.length - 2];
+    if (parent?._annoSource) sibling._annoSource = parent._annoSource;
     loc.list.splice(loc.list.indexOf(region) + 1, 0, sibling);
     loc.layer.save();
     select(sibling);
@@ -1585,7 +1616,7 @@
   const stamp = (t) => new Date(t).toLocaleTimeString([], { hour12: false });
 
   const saveHistory = () => {
-    if (reading || !layers.some((l) => l.persist)) return;
+    if (reading || sessionSources.size || !layers.some((l) => l.persist)) return;
     let entries = history.entries, index = history.index;
     // Only the localStorage fallback can run out of space; then drop the oldest half and retry.
     while (!storage.set("history", "", { index, entries }, historyKey)) {
@@ -2023,6 +2054,11 @@
     const keep = prev ? Math.min(target - 1, prev.chain.length) : 0;
     const gap = target - 1 - keep;
     const newChain = prev ? prev.chain.slice(0, keep) : [];
+    const newParent = newChain[newChain.length - 1];
+    if (newParent?._annoSource && !region._annoSource) {
+      alert("A saved region cannot be nested inside a session-only imported region.");
+      return false;
+    }
     for (const a of newChain) {
       box = { x: (box.x - a.x) / a.w, y: (box.y - a.y) / a.h, w: box.w / a.w, h: box.h / a.h };
     }
@@ -2035,6 +2071,7 @@
       Object.assign(region, { x: 0, y: 0, w: 1, h: 1 });
       for (let k = 0; k < gap; k++) {
         top = { shape: "rect", role: NEW_REGION_ROLE, x: 0, y: 0, w: 1, h: 1, label: "", children: [top] };
+        if (region._annoSource) top._annoSource = region._annoSource;
       }
     }
     Object.assign(top, placed);
@@ -2329,6 +2366,7 @@
   };
 
   const destroy = () => {
+    destroyed = true;
     stopPick();
     toolbarObserver.disconnect();
     layers.forEach((l) => {
@@ -2363,6 +2401,8 @@
       button:focus-visible { outline:2px solid #2a9d8f }
       button[aria-pressed="true"], button[aria-expanded="true"] { background:#2a9d8f; color:#fff }
       select, textarea { font:inherit; color:#eee; background:#111; border:1px solid #555; border-radius:4px; padding:2px 4px; box-sizing:border-box }
+      [data-import] { padding:6px 8px; overflow-wrap:anywhere }
+      [data-import-url] { max-width:100%; box-sizing:border-box }
       [data-export-fallback] { padding:6px 8px }
       [data-export-fallback] textarea { display:block; width:100%; min-height:5em }
       [data-export-fallback][hidden] { display:none }
@@ -2387,6 +2427,7 @@
         <button type="button" data-r="close" aria-label="Close anno" title="Close anno">✕</button>
       </div>
       ${exportFallback}
+      ${importControls}
       <div class="rlist" id="rlist" hidden></div>
       <div class="sr" role="status" aria-live="polite"></div>
     </div>`;
@@ -2434,6 +2475,11 @@
         }
         listRegion.set(b, r);
         li.appendChild(b);
+        if (r._annoSource) {
+          const source = el("small");
+          source.textContent = `Session source: ${r._annoSource}`;
+          li.appendChild(source);
+        }
         if (r.children.length) li.appendChild(build(r.children));
         ul.appendChild(li);
       }
@@ -2557,6 +2603,82 @@
     layers.push(layer);
     return layer;
   };
+
+  let importing = false;
+  const importPanels = [shadow, rshadow];
+  const importStatus = (message) => importPanels.forEach((root) => {
+    root.querySelector("[data-import-status]").textContent = message;
+  });
+  const showImportSources = () => importPanels.forEach((root) => {
+    const container = root.querySelector("[data-import-sources]");
+    container.replaceChildren();
+    if (!sessionSources.size) return;
+    const title = el("strong");
+    title.textContent = "Session sources:";
+    const list = el("ul");
+    sessionSources.forEach((source) => {
+      const item = el("li");
+      item.textContent = source;
+      list.appendChild(item);
+    });
+    container.append(title, list);
+  });
+
+  const importURL = async (input) => {
+    if (importing) return;
+    importing = true;
+    importPanels.forEach((root) => { root.querySelector("[data-import-load]").disabled = true; });
+    try {
+      if (!input.trim()) throw new Error("Enter an annotation JSON URL.");
+      const source = new URL(input.trim(), document.baseURI).href;
+      if (sessionSources.has(source)) throw new Error("This URL has already been loaded in this session.");
+      importStatus("Loading annotations…");
+      const data = await loadPublished(null, source, null);
+      if (destroyed) return;
+      const replaced = [...document.querySelectorAll(replacedSelector)].filter((node) =>
+        !node.closest("[data-anno-layer], [data-anno-toolbar], [data-anno-reader]"));
+      const targets = new Map(replaced.map((node) => [identFor(node).id, node]));
+      const matches = [], missing = [];
+      for (const entry of data.images) {
+        let node = targets.get(entry.src);
+        if (!node && entry.src.startsWith("container:")) {
+          try {
+            node = document.querySelector(entry.src.slice(10));
+          } catch {
+            throw new Error(`Invalid target selector: ${entry.src}`);
+          }
+          if (node?.closest("[data-anno-layer], [data-anno-toolbar], [data-anno-reader]")) node = null;
+        }
+        if (node) matches.push({ node, regions: entry.regions });
+        else missing.push(entry.src);
+      }
+      if (!matches.length) throw new Error(`No targets from this annotation match the page.${missing.length ? ` Missing: ${missing.join(", ")}` : ""}`);
+      sessionSources.add(source);
+      let addedLayer = false;
+      for (const { node, regions } of matches) {
+        let layer = layers.find((item) => item.img === node);
+        if (!layer) { layer = attach(node, false); addedLayer = true; }
+        layer.root.children.push(...regions.map((region) => sessionRegion(normalize(region), source)));
+        layer.render();
+      }
+      stopPick();
+      if (addedLayer) layersChanged();
+      else record();
+      applyMode();
+      showImportSources();
+      importStatus(`Loaded ${matches.length} target(s). Imports and their edits last only for this session.${missing.length ? ` Unmatched targets: ${missing.join(", ")}` : ""}`);
+    } catch (error) {
+      console.error("anno: could not import annotations:", error);
+      importStatus(`Could not load annotations: ${error.message}`);
+    } finally {
+      importing = false;
+      importPanels.forEach((root) => { root.querySelector("[data-import-load]").disabled = false; });
+    }
+  };
+  importPanels.forEach((root) => {
+    root.querySelector("[data-import-load]").addEventListener("click", () =>
+      importURL(root.querySelector("[data-import-url]").value));
+  });
 
   const detachLayer = (l) => {
     l.observer.disconnect();
