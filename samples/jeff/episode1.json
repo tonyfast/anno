@@ -2479,7 +2479,7 @@
         },
         {
           "shape": "rect",
-          "role": "presentation",
+          "role": "figure",
           "x": 0.2235,
           "y": 0.7026,
           "w": 0.559,
@@ -2493,7 +2493,17 @@
               "y": 0.0856,
               "w": 0.6645,
               "h": 0.7986,
-              "label": "",
+              "label": "jeff's shadow curls from the floor,\nit looms over jeff ten times his size",
+              "children": []
+            },
+            {
+              "shape": "rect",
+              "role": "blockquote",
+              "x": 0.3456,
+              "y": 0.4526,
+              "w": 0.2422,
+              "h": 0.1494,
+              "label": "Murrrp",
               "children": []
             },
             {
@@ -2503,19 +2513,19 @@
               "y": 0.5069,
               "w": 0.4274,
               "h": 0.3333,
-              "label": "",
+              "label": "jeff, ten times smaller than his shadow, stares up, eyes wide!",
               "children": []
             }
           ]
         },
         {
           "shape": "rect",
-          "role": "presentation",
+          "role": "region",
           "x": 0.1566,
           "y": 0.7134,
           "w": 0.6808,
           "h": 0.0052,
-          "label": "",
+          "label": "in the dark room",
           "children": [
             {
               "shape": "rect",
@@ -2524,7 +2534,7 @@
               "y": 0.369,
               "w": 0.3263,
               "h": 0.3958,
-              "label": "",
+              "label": "a bright explosion",
               "children": []
             },
             {
@@ -2534,7 +2544,7 @@
               "y": 0.3393,
               "w": 0.2316,
               "h": 0.3244,
-              "label": "",
+              "label": "books go flying",
               "children": []
             },
             {
@@ -2544,7 +2554,7 @@
               "y": 0.2292,
               "w": 0.2316,
               "h": 0.3125,
-              "label": "",
+              "label": "bonk!",
               "children": []
             },
             {
@@ -2554,7 +2564,7 @@
               "y": 0.2411,
               "w": 0.3263,
               "h": 0.2173,
-              "label": "",
+              "label": "bite!",
               "children": []
             },
             {
@@ -2564,19 +2574,19 @@
               "y": 0.5,
               "w": 0.2632,
               "h": 0.2589,
-              "label": "",
+              "label": "whack!",
               "children": []
             }
           ]
         },
         {
           "shape": "rect",
-          "role": "presentation",
+          "role": "region",
           "x": 0.1638,
           "y": 0.7231,
           "w": 0.6784,
           "h": 0.0093,
-          "label": "",
+          "label": "in a still moment",
           "children": [
             {
               "shape": "rect",
@@ -2592,12 +2602,12 @@
         },
         {
           "shape": "rect",
-          "role": "presentation",
+          "role": "region",
           "x": 0.1638,
           "y": 0.7358,
           "w": 0.6749,
           "h": 0.0095,
-          "label": "",
+          "label": "on the floor",
           "children": [
             {
               "shape": "rect",
@@ -2616,7 +2626,7 @@
               "y": 0.2081,
               "w": 0.4779,
               "h": 0.4871,
-              "label": "alarmed, jeff stands his real legs, then realizes his shadow is gone!",
+              "label": "alarmed, jeff stands like a person on two legs, then looks down to realize his shadow is gone!",
               "children": []
             },
             {
@@ -2633,12 +2643,12 @@
         },
         {
           "shape": "rect",
-          "role": "presentation",
+          "role": "region",
           "x": 0.1578,
           "y": 0.7491,
           "w": 0.6784,
           "h": 0.0079,
-          "label": "",
+          "label": "looking overtop of jeff's back",
           "children": [
             {
               "shape": "rect",
@@ -2647,7 +2657,7 @@
               "y": 0.4089,
               "w": 0.6232,
               "h": 0.4748,
-              "label": "",
+              "label": "we stare at his dorsal fine from behind while he registers the situation",
               "children": []
             },
             {
@@ -2657,7 +2667,7 @@
               "y": 0.0213,
               "w": 0.7852,
               "h": 0.7093,
-              "label": "",
+              "label": "jeff's oversized shadow appears standing just in front of him",
               "children": [
                 {
                   "shape": "rect",
@@ -2675,12 +2685,12 @@
         },
         {
           "shape": "rect",
-          "role": "presentation",
+          "role": "region",
           "x": 0.1685,
           "y": 0.7607,
           "w": 0.6689,
           "h": 0.005,
-          "label": "",
+          "label": "a view from above places jeff face to face with jeff's shadow",
           "children": [
             {
               "shape": "rect",
@@ -2689,7 +2699,7 @@
               "y": 0.1569,
               "w": 0.3125,
               "h": 0.5262,
-              "label": "",
+              "label": "jeff growls",
               "children": []
             },
             {
@@ -2699,7 +2709,7 @@
               "y": 0.7262,
               "w": 0.1929,
               "h": 0.2246,
-              "label": "",
+              "label": "Grrr!",
               "children": []
             },
             {
@@ -2709,19 +2719,19 @@
               "y": 0.0646,
               "w": 0.5571,
               "h": 0.6369,
-              "label": "",
+              "label": "jeff's shadow looms",
               "children": []
             }
           ]
         },
         {
           "shape": "rect",
-          "role": "presentation",
+          "role": "region",
           "x": 0.1709,
           "y": 0.7684,
           "w": 0.6665,
           "h": 0.0067,
-          "label": "",
+          "label": "rotating the view",
           "children": [
             {
               "shape": "rect",
@@ -2730,7 +2740,7 @@
               "y": 0.2064,
               "w": 0.2115,
               "h": 0.2592,
-              "label": "",
+              "label": "the snakes dangle from a hanging lamp",
               "children": []
             },
             {
@@ -2740,7 +2750,7 @@
               "y": 0,
               "w": 0.2742,
               "h": 0.2661,
-              "label": "",
+              "label": "Oh, it got him. I predicted that.",
               "children": []
             },
             {
@@ -2750,7 +2760,7 @@
               "y": 0.4679,
               "w": 0.3692,
               "h": 0.1972,
-              "label": "",
+              "label": "There goes the neighborhood",
               "children": []
             },
             {
@@ -2760,7 +2770,7 @@
               "y": 0.4725,
               "w": 0.5197,
               "h": 0.3991,
-              "label": "",
+              "label": "jeff's shadow and jeff stand off",
               "children": []
             }
           ]
@@ -2772,7 +2782,7 @@
           "y": 0.7785,
           "w": 0.6558,
           "h": 0.0073,
-          "label": "",
+          "label": "the two snakes continue taking shots at jeff",
           "children": [
             {
               "shape": "rect",
@@ -2781,7 +2791,7 @@
               "y": 0.1987,
               "w": 0.9836,
               "h": 0.4963,
-              "label": "",
+              "label": "together they hiss",
               "children": []
             },
             {
@@ -2791,7 +2801,7 @@
               "y": 0.0586,
               "w": 0.3297,
               "h": 0.2176,
-              "label": "",
+              "label": "you're in trouble now, dummy!",
               "children": []
             },
             {
@@ -2801,7 +2811,7 @@
               "y": 0.6946,
               "w": 0.2532,
               "h": 0.2343,
-              "label": "",
+              "label": "he's got your shadow!",
               "children": []
             }
           ]
@@ -2813,7 +2823,7 @@
           "y": 0.7909,
           "w": 0.6581,
           "h": 0.006,
-          "label": "",
+          "label": "jeff alone",
           "children": [
             {
               "shape": "rect",
@@ -2822,7 +2832,7 @@
               "y": 0.3008,
               "w": 0.3739,
               "h": 0.6992,
-              "label": "",
+              "label": "jeff lifts his front, left leg to peer down, to investigate his show, or lack of",
               "children": []
             },
             {
@@ -2832,7 +2842,7 @@
               "y": 0.1645,
               "w": 0.245,
               "h": 0.3239,
-              "label": "",
+              "label": "❓",
               "children": []
             }
           ]
@@ -2844,7 +2854,7 @@
           "y": 0.8009,
           "w": 0.6689,
           "h": 0.0061,
-          "label": "",
+          "label": "jeff stands upright",
           "children": [
             {
               "shape": "rect",
@@ -2853,7 +2863,7 @@
               "y": 0.2343,
               "w": 0.3804,
               "h": 0.7657,
-              "label": "",
+              "label": "him now lifts his left leg, and there is no shadow to respond",
               "children": []
             },
             {
@@ -2863,7 +2873,7 @@
               "y": 0.1385,
               "w": 0.1768,
               "h": 0.2594,
-              "label": "",
+              "label": "❓",
               "children": []
             }
           ]
@@ -2875,7 +2885,7 @@
           "y": 0.811,
           "w": 0.6044,
           "h": 0.0149,
-          "label": "",
+          "label": "jeff connects with the room again",
           "children": [
             {
               "shape": "rect",
@@ -2884,7 +2894,7 @@
               "y": 0.3783,
               "w": 0.7115,
               "h": 0.6217,
-              "label": "",
+              "label": "still standing, now on his right leg",
               "children": []
             },
             {
@@ -2894,7 +2904,17 @@
               "y": 0.3062,
               "w": 0.2609,
               "h": 0.1102,
-              "label": "",
+              "label": "❗️",
+              "children": []
+            },
+            {
+              "shape": "rect",
+              "role": "presentation",
+              "x": 0.25,
+              "y": 0.25,
+              "w": 0.5,
+              "h": 0.5,
+              "label": "jeff cringes as his loses his oldest companion",
               "children": []
             }
           ]
@@ -2906,7 +2926,7 @@
           "y": 0.8331,
           "w": 0.6729,
           "h": 0.0184,
-          "label": "",
+          "label": "looking back over jeff",
           "children": [
             {
               "shape": "rect",
@@ -2915,7 +2935,7 @@
               "y": 0.2049,
               "w": 0.5418,
               "h": 0.4331,
-              "label": "",
+              "label": "jeff stars down a jeff's shadow, a large, menacing dark jeff",
               "children": []
             },
             {
@@ -2925,7 +2945,7 @@
               "y": 0.4128,
               "w": 0.3282,
               "h": 0.1294,
-              "label": "",
+              "label": "Murrrr⁉️",
               "children": []
             },
             {
@@ -2935,7 +2955,7 @@
               "y": 0.7529,
               "w": 0.9721,
               "h": 0.2471,
-              "label": "",
+              "label": "zoomed in, jeff's shadow's eye stars with a bright pupil inset into its shadowy exterior",
               "children": []
             }
           ]
@@ -2948,7 +2968,48 @@
           "w": 0.6812,
           "h": 0.0071,
           "label": "",
-          "children": []
+          "children": [
+            {
+              "shape": "rect",
+              "role": "presentation",
+              "x": 0.0529,
+              "y": 0.3257,
+              "w": 0.915,
+              "h": 0.2083,
+              "label": "",
+              "children": []
+            },
+            {
+              "shape": "rect",
+              "role": "presentation",
+              "x": 0.3269,
+              "y": 0.1204,
+              "w": 0.345,
+              "h": 0.2023,
+              "label": "",
+              "children": []
+            },
+            {
+              "shape": "rect",
+              "role": "presentation",
+              "x": 0.0284,
+              "y": 0.5672,
+              "w": 0.4086,
+              "h": 0.1268,
+              "label": "",
+              "children": []
+            },
+            {
+              "shape": "rect",
+              "role": "presentation",
+              "x": 0.0529,
+              "y": 0.6155,
+              "w": 0.6752,
+              "h": 0.3845,
+              "label": "",
+              "children": []
+            }
+          ]
         },
         {
           "shape": "rect",
@@ -3017,7 +3078,7 @@
               "y": 0.0243,
               "w": 0.1697,
               "h": 0.1108,
-              "label": "",
+              "label": "does he--",
               "children": []
             },
             {
@@ -3027,7 +3088,7 @@
               "y": 0.1432,
               "w": 0.3667,
               "h": 0.1757,
-              "label": "",
+              "label": "-- think he can bite a shadow? I believe he does, Anton.",
               "children": []
             },
             {
@@ -3037,7 +3098,7 @@
               "y": 0.6459,
               "w": 0.4364,
               "h": 0.2108,
-              "label": "",
+              "label": "He must have one of those walnut brains in all that cartilage.",
               "children": []
             },
             {
@@ -3047,7 +3108,7 @@
               "y": 0.8838,
               "w": 0.2667,
               "h": 0.1,
-              "label": "",
+              "label": "Maybe an almond.",
               "children": []
             }
           ]
@@ -3059,7 +3120,7 @@
           "y": 0.895,
           "w": 0.6812,
           "h": 0.0194,
-          "label": "",
+          "label": "A tall vertical scene",
           "children": [
             {
               "shape": "rect",
@@ -3068,7 +3129,7 @@
               "y": 0.0788,
               "w": 0.4281,
               "h": 0.1923,
-              "label": "",
+              "label": "Anton and Alistair hang from a robe above Teri",
               "children": []
             },
             {
@@ -3078,7 +3139,7 @@
               "y": 0.2393,
               "w": 0.315,
               "h": 0.1355,
-              "label": "",
+              "label": "Well, he won't have much time to keep biting at nothing.",
               "children": []
             },
             {
@@ -3088,7 +3149,7 @@
               "y": 0.3568,
               "w": 0.4343,
               "h": 0.1148,
-              "label": "",
+              "label": "Yes. Now that the demon has the shadow of a living thing it will escape.",
               "children": []
             },
             {
@@ -3098,7 +3159,7 @@
               "y": 0.491,
               "w": 0.3364,
               "h": 0.1079,
-              "label": "",
+              "label": "Yes. And that will be better. Well, for us.",
               "children": []
             },
             {
@@ -3108,7 +3169,7 @@
               "y": 0.6044,
               "w": 0.7768,
               "h": 0.1909,
-              "label": "",
+              "label": "Jeff bears his teeth, opens wide, and lunges at Jeff's shadow.",
               "children": []
             },
             {
@@ -3118,7 +3179,7 @@
               "y": 0.823,
               "w": 0.4434,
               "h": 0.0899,
-              "label": "",
+              "label": "Whomp!",
               "children": []
             },
             {
@@ -3128,19 +3189,19 @@
               "y": 0.8077,
               "w": 0.7248,
               "h": 0.1604,
-              "label": "",
+              "label": "Jeff bites nothing but are, he faceplants",
               "children": []
             }
           ]
         },
         {
           "shape": "rect",
-          "role": "presentation",
+          "role": "region",
           "x": 0.2615,
           "y": 0.9205,
           "w": 0.5833,
           "h": 0.0106,
-          "label": "",
+          "label": "jeff's shadow escapes",
           "children": [
             {
               "shape": "rect",
@@ -3149,7 +3210,7 @@
               "y": 0.096,
               "w": 0.6107,
               "h": 0.2348,
-              "label": "",
+              "label": "jeff's shadow opens a portal;.",
               "children": []
             },
             {
@@ -3169,7 +3230,7 @@
               "y": 0.3384,
               "w": 0.3286,
               "h": 0.2879,
-              "label": "",
+              "label": "Jeff jas a moment to decide, does he jump?",
               "children": []
             },
             {
@@ -3189,7 +3250,7 @@
               "y": 0.6012,
               "w": 0.5321,
               "h": 0.3081,
-              "label": "",
+              "label": "jeff's shadow is halfway throught the portal, jeff has a moment to decide",
               "children": []
             }
           ]
@@ -3201,18 +3262,8 @@
           "y": 0.9346,
           "w": 0.6875,
           "h": 0.0093,
-          "label": "",
+          "label": "jeff decides",
           "children": [
-            {
-              "shape": "rect",
-              "role": "presentation",
-              "x": 0.0758,
-              "y": 0.3237,
-              "w": 0.3576,
-              "h": 0.1272,
-              "label": "",
-              "children": []
-            },
             {
               "shape": "rect",
               "role": "presentation",
@@ -3220,7 +3271,17 @@
               "y": 0.0231,
               "w": 0.4152,
               "h": 0.1069,
-              "label": "",
+              "label": "Murrrr",
+              "children": []
+            },
+            {
+              "shape": "rect",
+              "role": "presentation",
+              "x": 0.0758,
+              "y": 0.3237,
+              "w": 0.3576,
+              "h": 0.1272,
+              "label": "jeff's eyes become fierce",
               "children": []
             },
             {
@@ -3230,7 +3291,7 @@
               "y": 0.185,
               "w": 0.3273,
               "h": 0.4653,
-              "label": "",
+              "label": "jeff dives headfirst into the portal after his shadow",
               "children": []
             },
             {
@@ -3240,7 +3301,7 @@
               "y": 0.474,
               "w": 0.2394,
               "h": 0.2225,
-              "label": "",
+              "label": "the snakes beady red eyes are stunned",
               "children": []
             },
             {
@@ -3250,7 +3311,7 @@
               "y": 0.7139,
               "w": 0.5697,
               "h": 0.2861,
-              "label": "",
+              "label": "... He he just left at first into an unknown dimensional portal.",
               "children": []
             }
           ]
@@ -3258,11 +3319,11 @@
         {
           "shape": "rect",
           "role": "presentation",
-          "x": 0.1719,
+          "x": 0.1585,
           "y": 0.9472,
           "w": 0.6687,
           "h": 0.0072,
-          "label": "",
+          "label": "The snakes confer",
           "children": [
             {
               "shape": "rect",
@@ -3271,7 +3332,7 @@
               "y": 0.5131,
               "w": 0.9595,
               "h": 0.2472,
-              "label": "",
+              "label": "The red eyes stare at each other",
               "children": []
             },
             {
@@ -3281,7 +3342,7 @@
               "y": 0.03,
               "w": 0.4424,
               "h": 0.3034,
-              "label": "",
+              "label": "I'd say that was brave, but it was Jeff, so I think it was just – –",
               "children": []
             },
             {
@@ -3291,7 +3352,7 @@
               "y": 0.3895,
               "w": 0.2368,
               "h": 0.1423,
-              "label": "",
+              "label": "– – Dumb",
               "children": []
             },
             {
@@ -3301,7 +3362,7 @@
               "y": 0.779,
               "w": 0.3022,
               "h": 0.161,
-              "label": "",
+              "label": "Yes, dumb.",
               "children": []
             }
           ]
@@ -3313,8 +3374,19 @@
           "y": 0.9589,
           "w": 0.6729,
           "h": 0.0069,
-          "label": "",
-          "children": []
+          "label": "Jeff is bounding after his shadow through the dimensional portal, and pictures of far off places they was wondering what will happen to Jeff, will he find Jeff's shadow",
+          "children": [
+            {
+              "shape": "rect",
+              "role": "presentation",
+              "x": 0.3898,
+              "y": 0.7714,
+              "w": 0.2724,
+              "h": 0.1798,
+              "label": "Murrr?",
+              "children": []
+            }
+          ]
         }
       ]
     }
