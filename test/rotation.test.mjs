@@ -60,3 +60,32 @@ test("exports do not invent an aria-label for unlabelled regions", async () => {
   r.label = "L";
   assert.match(svgFor([{ layer, width: 200, height: 100 }]), /aria-label="L"><title>L<\/title>/);
 });
+
+test("containers span their parent, are transparent to hits, and export without a box", async () => {
+  const { exportVisual } = await import("../src/export.js");
+  const item = { shape: "rect", x: 0.5, y: 0.5, w: 0.25, h: 0.25, label: "Item", role: "listitem" };
+  const list = { shape: "container", role: "list", x: 0.3, y: 0.3, w: 0.1, h: 0.1, rotation: 20, children: [item] };
+  const main = model.normalize({ shape: "container", role: "main", label: "Main", children: [list] });
+  const feed = model.normalize({ shape: "container", role: "feed", children: [{ shape: "rect", x: 0, y: 0, w: 0.2, h: 0.2, label: "Post", role: "article" }] });
+  assert.deepEqual([main.x, main.y, main.w, main.h], [0, 0, 1, 1]);
+  assert.equal("rotation" in main.children[0], false);
+  assert.equal(model.strip(main).shape, "container");
+  const roots = [main, feed];
+  assert.equal(model.hitRegion(roots, 10, 10, 200, 100), feed.children[0]);
+  assert.equal(model.hitRegion(roots, 120, 60, 200, 100), main.children[0].children[0]);
+  assert.equal(model.hitRegion(roots, 190, 5, 200, 100), null);
+  const layer = { tag: "img", name: "f.png", src: "f.png", root: { children: roots }, img: {
+    src: "https://e.test/f.png", naturalWidth: 200, naturalHeight: 100, getBoundingClientRect: () => ({ width: 200, height: 100 }) },
+    layer: { getBoundingClientRect: () => ({ width: 200, height: 100 }) } };
+  layers.splice(0, layers.length, layer);
+  Object.assign(globalThis, {
+    document: { title: "T", baseURI: "https://e.test/" }, location: { href: "https://e.test/" },
+    getComputedStyle: () => ({ objectFit: "fill", transform: "none" }), confirm: () => true,
+  });
+  const coco = JSON.parse(exportVision("coco").text).annotations;
+  assert.deepEqual(coco.map((a) => a.bbox), [[100, 50, 50, 25], [0, 0, 40, 20]]);
+  const html = exportVisual("html").text;
+  assert.match(html, /data-anno-region="container"[^>]*role="main" aria-label="Main"[^>]*style="inset:0"/);
+  assert.match(html, /role="feed"/);
+  assert.match(svgFor([{ layer, width: 200, height: 100 }]), /<g role="main" aria-label="Main"><title>Main<\/title><g role="list">/);
+});

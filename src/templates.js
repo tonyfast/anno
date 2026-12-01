@@ -161,6 +161,7 @@ export const toolbarHTML = () => `
       <span class="grip" role="button" tabindex="0" aria-label="Move anno toolbar. Drag, or use arrow keys (Shift for larger steps)." title="Drag to move (or arrow keys)">⠿ anno</span>
       <button data-tool="rect" aria-pressed="true" title="Draw rectangles">▭ Rect</button>
       <button data-tool="circle" aria-pressed="false" title="Draw circles / ellipses">◯ Circle</button>
+      <button data-act="container" title="Add a container: a box-less region that groups others, such as a main, a feed or a list (top level; use ▣ on an outline item to nest one)">▣ Container</button>
       <button data-act="pick" aria-pressed="false" title="Attach the overlay to any element: hover and click (Up/Down = parent/child, Esc cancels)">⌖ Pick</button>
       <button data-act="undo" title="Undo (Ctrl/Cmd+Z)" aria-label="Undo" disabled>↶</button>
       <button data-act="redo" title="Redo (Ctrl/Cmd+Shift+Z)" aria-label="Redo" disabled>↷</button>
@@ -186,7 +187,7 @@ export const toolbarHTML = () => `
           <div class="bulk" hidden role="group" aria-label="Edit selected regions">
             <strong class="count" aria-live="polite">0 selected</strong>
             <label>Shape
-              <select name="bulk-shape"><option value="">keep</option><option value="rect">rect</option><option value="circle">circle</option></select>
+              <select name="bulk-shape"><option value="">keep</option><option value="rect">rect</option><option value="circle">circle</option><option value="container">container</option></select>
             </label>
             <label>Role <select name="bulk-role"><option value="">keep</option>${roleOptions()}</select></label>
             <label>Level <input type="number" name="bulk-level" min="1" step="1" placeholder="keep"></label>

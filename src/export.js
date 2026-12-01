@@ -28,7 +28,7 @@ export const walkBoxes = (regions, parent, visit, parentId = null) => {
   regions.forEach((region) => {
     const box = placeRegion(region, { m: IDENTITY, ...parent });
     box.pure = (parent.m || IDENTITY) === IDENTITY;
-    const id = visit(region, box, parentId);
+    const id = region.shape === "container" ? parentId : visit(region, box, parentId);
     walkBoxes(region.children, box, visit, id);
   });
 };
@@ -139,6 +139,10 @@ export const svgFor = (visuals) => {
   const regionSVG = (regions, parent, depth) => regions.map((r) => {
     const box = { x: parent.x + r.x * parent.w, y: parent.y + r.y * parent.h, w: r.w * parent.w, h: r.h * parent.h };
     const turn = rotationOf(r) ? ` transform="rotate(${rotationOf(r)} ${number(box.x + box.w / 2)} ${number(box.y + box.h / 2)})"` : "";
+    if (r.shape === "container") {
+      const tags = cleanTags(r.tags);
+      return `<g role="${esc(r.role || "group")}"${tags.length ? ` data-anno-tags="${esc(tags.join(","))}"` : ""}${r.label ? ` aria-label="${esc(r.label)}"` : ""}>${r.label ? `<title>${esc(r.label)}</title>` : ""}${regionSVG(r.children, parent, depth + 1)}</g>`;
+    }
     const color = depthColor(depth), id = `clip-${++clipId}`;
     const shape = r.shape === "circle"
       ? `<ellipse cx="${number(box.x + box.w / 2)}" cy="${number(box.y + box.h / 2)}" rx="${number(box.w / 2)}" ry="${number(box.h / 2)}"/>`
@@ -177,6 +181,10 @@ export const exportVisual = (format) => {
     const tagAttr = tags.length ? ` data-anno-tags="${escapeMarkup(tags.join(","))}"` : "";
     const style = `left:${r.x * 100}%;top:${r.y * 100}%;width:${r.w * 100}%;height:${r.h * 100}%;${rotationOf(r) ? `transform:rotate(${rotationOf(r)}deg);` : ""}--color:${depthColor(depth)};--radius:${r.shape === "circle" ? "50%" : "2px"}`;
     const label = r.label ? `<span class="anno-label"${named ? ' aria-hidden="true"' : ""}>${escapeMarkup(r.label)}</span>` : "";
+    if (r.shape === "container") {
+      const label = r.label && named ? ` aria-label="${escapeMarkup(r.label)}"` : "";
+      return `<div class="anno-region anno-container" data-anno-region="container" data-anno-level="${depth + 1}" role="${escapeMarkup(role)}"${label}${tagAttr} style="inset:0">${regionHTML(r.children, depth + 1)}</div>`;
+    }
     return `<div class="anno-region" data-anno-region="${escapeMarkup(r.shape)}" data-anno-level="${depth + 1}" role="${escapeMarkup(role)}"${name}${level}${tagAttr}${focus} style="${style}">${label}${regionHTML(r.children, depth + 1)}</div>`;
   }).join("");
   const content = visuals.map(({ layer, width, height }) => {
@@ -185,7 +193,7 @@ export const exportVisual = (format) => {
     const layerRole = layer.role ? ` role="${escapeMarkup(layer.role)}"${layer.role === "presentation" ? "" : ` aria-label="${escapeMarkup(layer.name)}"`}` : "";
     return `<div class="anno-layer"${layerRole} style="aspect-ratio:${number(width)} / ${number(height)}">${background}${regionHTML(layer.root.children, 0)}</div>`;
   }).join("");
-  const text = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeMarkup(document.title || "Annotations")}</title><style>body{margin:1rem;font:12px/1.4 system-ui,sans-serif}.anno-layer{position:relative;width:100%;background:#eee;margin-bottom:1rem}.anno-background{position:absolute;width:100%;height:100%;inset:0}.anno-region{position:absolute;box-sizing:border-box}.anno-region::before{content:"";position:absolute;inset:0;box-shadow:inset 0 0 0 2px var(--color);border-radius:var(--radius);pointer-events:none}.anno-label{position:absolute;inset:0;box-sizing:border-box;overflow:hidden;overflow-wrap:anywhere;white-space:pre-wrap;color:#fff;text-shadow:0 1px 2px #000,0 0 3px #000;pointer-events:none}@media (forced-colors:active){.anno-region::before{box-shadow:none;outline:2px solid CanvasText;outline-offset:-2px}}</style></head><body>${content}</body></html>`;
+  const text = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeMarkup(document.title || "Annotations")}</title><style>body{margin:1rem;font:12px/1.4 system-ui,sans-serif}.anno-layer{position:relative;width:100%;background:#eee;margin-bottom:1rem}.anno-background{position:absolute;width:100%;height:100%;inset:0}.anno-region{position:absolute;box-sizing:border-box}.anno-region::before{content:"";position:absolute;inset:0;box-shadow:inset 0 0 0 2px var(--color);border-radius:var(--radius);pointer-events:none}.anno-container::before{display:none}.anno-label{position:absolute;inset:0;box-sizing:border-box;overflow:hidden;overflow-wrap:anywhere;white-space:pre-wrap;color:#fff;text-shadow:0 1px 2px #000,0 0 3px #000;pointer-events:none}@media (forced-colors:active){.anno-region::before{box-shadow:none;outline:2px solid CanvasText;outline-offset:-2px}}</style></head><body>${content}</body></html>`;
   return { text, filename: "anno.html", type: "text/html" };
 };
 

@@ -8,6 +8,7 @@ export const insideRegion = (r, px, py) => {
     const dy = (py - (r.y + r.h / 2)) / (r.h / 2);
     return dx * dx + dy * dy <= 1;
   }
+  if (r.shape === "container") return false;
   return px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h;
 };
 
@@ -25,15 +26,20 @@ export const wrapAngle = (deg) => {
 };
 
 // Only rectangles rotate; a circle keeps its axis-aligned box.
-export const rotationOf = (r) => (r.shape === "circle" ? 0 : wrapAngle(r.rotation));
+export const isContainer = (r) => r.shape === "container";
+export const rotationOf = (r) => (r.shape === "circle" || isContainer(r) ? 0 : wrapAngle(r.rotation));
 
+// A container has no box of its own: it spans its parent and only groups its children (a `main`, a `feed`, a `list`).
 export const normalize = (r) => {
   const num = (v, d) => (Number.isFinite(+v) ? Math.min(1, Math.max(0, +v)) : d);
+  const container = isContainer(r);
   return {
-    shape: r.shape === "circle" ? "circle" : "rect",
+    shape: container ? "container" : r.shape === "circle" ? "circle" : "rect",
     role: ROLES.includes(r.role) ? r.role : "group",
-    x: num(r.x, 0), y: num(r.y, 0), w: Math.max(num(r.w, 1), 0.001), h: Math.max(num(r.h, 1), 0.001),
-    ...(r.shape !== "circle" && wrapAngle(r.rotation) ? { rotation: wrapAngle(r.rotation) } : {}),
+    ...(container
+      ? { x: 0, y: 0, w: 1, h: 1 }
+      : { x: num(r.x, 0), y: num(r.y, 0), w: Math.max(num(r.w, 1), 0.001), h: Math.max(num(r.h, 1), 0.001) }),
+    ...(r.shape !== "circle" && !container && wrapAngle(r.rotation) ? { rotation: wrapAngle(r.rotation) } : {}),
     label: typeof r.label === "string" ? r.label : "",
     tags: cleanTags(r.tags),
     children: Array.isArray(r.children) ? r.children.map(normalize) : [],
@@ -106,6 +112,7 @@ export const cornersOf = (box) => [[0, 0], [1, 0], [1, 1], [0, 1]]
 
 const insideBox = (region, box, p) => {
   const q = apply(invert(box.m), p.x, p.y);
+  if (region.shape === "container") return false;
   if (region.shape === "circle") {
     const dx = (q.x - (box.x + box.w / 2)) / (box.w / 2), dy = (q.y - (box.y + box.h / 2)) / (box.h / 2);
     return dx * dx + dy * dy <= 1;
@@ -114,19 +121,19 @@ const insideBox = (region, box, p) => {
 };
 
 // Deepest region under a point given in layer pixels (the topmost sibling wins).
+// Containers are transparent: only their children can be hit.
 export const hitRegion = (roots, px, py, width, height) => {
-  let list = roots, parent = { x: 0, y: 0, w: width, h: height, m: IDENTITY }, found = null;
-  for (;;) {
-    let next = null, box = null;
+  const search = (list, parent) => {
     for (const r of [...list].reverse()) {
       const b = placeRegion(r, parent);
-      if (insideBox(r, b, { x: px, y: py })) { next = r; box = b; break; }
+      if (isContainer(r)) {
+        const inner = search(r.children, b);
+        if (inner) return inner;
+      } else if (insideBox(r, b, { x: px, y: py })) return search(r.children, b) || r;
     }
-    if (!next) return found;
-    found = next;
-    parent = box;
-    list = next.children;
-  }
+    return null;
+  };
+  return search(roots, { x: 0, y: 0, w: width, h: height, m: IDENTITY });
 };
 
 // A layer-pixel point as fractions of the innermost region along `path` (undone through its rotations).

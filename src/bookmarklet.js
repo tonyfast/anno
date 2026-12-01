@@ -6,7 +6,7 @@ import { css, el, markCurrent, pct, describeEl } from "./dom.js";
 import { ROLE_GROUPS, ROLES, fillRoleSelect, roleOptions } from "./roles.js";
 import {
   cleanTags, normalize, sessionSources, sessionRegion, persistentRegions, heightOf, contains, strip,
-  rotationOf, wrapAngle, hitRegion, localPoint,
+  rotationOf, wrapAngle, hitRegion, localPoint, isContainer,
 } from "./model.js";
 import {
   replacedSelector, idBase, stableId, NO_CHILDREN, isReplaced, cssPath, selectorsFor, candidateNode, entryNode,
@@ -179,6 +179,7 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
       const walk = (region, host, depth) => {
         const color = depthColor(depth);
         const isCurrent = !reading && region === selected;
+        const container = isContainer(region);
         // A labelled terminal (leaf) region carries its label as real text content, not an aria-label.
         const textLeaf = !!region.label && !region.children.length;
         const node = el(
@@ -201,9 +202,9 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
             margin: "0",
             padding: "0",
             ...(rotationOf(region) ? { transform: `rotate(${rotationOf(region)}deg)`, transformOrigin: "50% 50%" } : {}),
-            pointerEvents: reading || isCurrent ? "auto" : "none",
+            pointerEvents: !container && (reading || isCurrent) ? "auto" : "none",
             // The current region is resizable with CSS `resize`; its size is read back into the model.
-            ...(isCurrent
+            ...(isCurrent && !container
               ? {
                   resize: "both",
                   overflow: "hidden",
@@ -220,12 +221,13 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
         node.appendChild(el("div", { "data-anno-shape": "" }, {
           position: "absolute",
           inset: "0",
-          boxShadow: `inset 0 0 0 2px ${color}`,
+          boxShadow: container ? (isCurrent ? `inset 0 0 0 2px ${color}` : "none") : `inset 0 0 0 2px ${color}`,
           borderRadius: region.shape === "circle" ? "50%" : "2px",
-          background: isCurrent ? `${color}33` : "transparent",
+          background: isCurrent && !container ? `${color}33` : "transparent",
+          ...(container && isCurrent ? { outline: `2px dashed ${color}`, outlineOffset: "-2px", boxShadow: "none" } : {}),
           pointerEvents: "none",
         }));
-        if (isCurrent) {
+        if (isCurrent && !container) {
           const handle = el("div", { "data-anno-handle": "", "aria-hidden": "true", title: "Drag to move (or drag its edge, or Alt-drag anywhere)" }, {
             position: "absolute", right: "3px", top: "3px", width: "18px", height: "18px", boxSizing: "border-box",
             font: "12px/18px system-ui, sans-serif", textAlign: "center", color: "#fff", background: color,
@@ -252,10 +254,10 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
           {
             position: "absolute",
             // Above the box in edit mode; inside reading mode and on the current edit region.
-            left: reading || isCurrent ? "0" : "50%",
+            left: reading || isCurrent || container ? "0" : "50%",
             top: "0",
-            transform: reading || isCurrent ? "none" : "translate(-50%, -100%)",
-            maxWidth: reading || isCurrent ? "100%" : "240px",
+            transform: reading || isCurrent || container ? "none" : "translate(-50%, -100%)",
+            maxWidth: reading || isCurrent || container ? "100%" : "240px",
             boxSizing: "border-box",
             padding: "1px 6px",
             font: reading ? "12px/1.4 system-ui, sans-serif" : "var(--anno-edit-label-size, 12px)/1.4 system-ui, sans-serif",
@@ -284,7 +286,7 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
         host.appendChild(node);
         state.nodes.set(region, node);
         nodeRegion.set(node, region);
-        if (isCurrent) watchResize(region, node, host);
+        if (isCurrent && !container) watchResize(region, node, host);
         region.children.forEach((c) => walk(c, node, depth + 1));
       };
       root.children.forEach((r) => walk(r, layer, 0));
@@ -398,7 +400,10 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
         layer.setPointerCapture(e.pointerId);
         return;
       }
-      const path = pathTo(deepest).slice(0, MAX_LEVEL - 1);
+      let path = pathTo(deepest);
+      // Containers are transparent to the pointer; the selected one takes new regions drawn within it.
+      if (!deepest && selected && isContainer(selected)) path = pathTo(selected);
+      path = path.slice(0, MAX_LEVEL - 1);
       const found = path[path.length - 1] || null;
       drag = { path, found, start: toLocal(e, path), region: null, sx: e.clientX, sy: e.clientY };
       layer.setPointerCapture(e.pointerId);
@@ -647,6 +652,18 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
 
   const removeSelected = () => selected && removeRegion(selected);
 
+  // A container spans its parent and only groups what is inside it (a main, a feed, a list).
+  const addContainer = (layer, parent = null) => {
+    const target = layer || layers[0];
+    if (!target) return null;
+    const region = { shape: "container", role: "group", x: 0, y: 0, w: 1, h: 1, label: "", tags: [], children: [] };
+    if (parent?._annoSource) region._annoSource = parent._annoSource;
+    (parent ? parent.children : target.root.children).push(region);
+    target.save();
+    select(region);
+    return region;
+  };
+
   // Adds a default-sized region inside `parent`, or at the top level of `layer`.
   const addRegion = (layer, parent) => {
     const region = { shape: tool, role: NEW_REGION_ROLE, x: 0.25, y: 0.25, w: 0.5, h: 0.5, label: "", children: [] };
@@ -694,6 +711,7 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
   };
   // Set one box field (a fraction of the parent) and keep the region inside its parent.
   const setBox = (region, k, v) => {
+    if (isContainer(region)) return;
     const size = k === "x" || k === "w" ? "w" : "h";
     const pos = size === "w" ? "x" : "y";
     if (k === pos) region[k] = Math.min(Math.max(v, 0), 1 - region[size]);
@@ -701,7 +719,7 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
   };
   // Rotation in degrees clockwise (rectangles only; 0 removes it).
   const setRotation = (region, deg) => {
-    if (region.shape === "circle") return;
+    if (region.shape === "circle" || isContainer(region)) return;
     const a = wrapAngle(deg);
     if (a) region.rotation = a; else delete region.rotation;
   };
@@ -715,8 +733,18 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
     const spin = tr?.querySelector('input[name="rotation"]');
     if (spin) {
       spin.value = String(rotationOf(region));
-      spin.disabled = region.shape === "circle";
+      spin.disabled = region.shape === "circle" || isContainer(region);
     }
+    for (const k of BOX_KEYS) {
+      const input = tr?.querySelector(`input[name="${k}"]`);
+      if (input) input.disabled = isContainer(region);
+    }
+  };
+  // A container has no box of its own: it always spans its parent.
+  const setShape = (region, shape) => {
+    region.shape = shape;
+    if (shape === "container") Object.assign(region, { x: 0, y: 0, w: 1, h: 1 });
+    if (shape !== "rect") delete region.rotation;
   };
   const layerOf = (region) => layers.find((l) => l.nodes.has(region));
   // Move keyboard focus from a toolbar control to the region itself in the overlay.
@@ -738,6 +766,7 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
     ["down", "▼", "Move down (Alt+Shift+Down)"],
     ["focus", "⌖", "Focus this region in the overlay"],
     ["add-child", "+", "Add a nested region"],
+    ["add-container", "▣", "Add a nested container"],
     ["remove", "✕", "Remove region and its children"],
   ];
 
@@ -782,6 +811,7 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
           up: i === 0,
           down: i === list.length - 1,
           "add-child": depth + 1 >= MAX_LEVEL,
+          "add-container": depth + 1 >= MAX_LEVEL,
           remove: false,
         };
         for (const [act, text, title] of OUTLINE_ACTIONS) {
@@ -880,6 +910,7 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
     else if (act === "up" && moveTo(region, index - 1)) focusItem(region, back);
     else if (act === "down" && moveTo(region, index + 1)) focusItem(region, back);
     else if (act === "add-child" && level < MAX_LEVEL) focusItem(addRegion(loc.layer, region), "textarea");
+    else if (act === "add-container" && level < MAX_LEVEL) focusItem(addContainer(loc.layer, region), "textarea");
     else if (act === "remove") removeRegion(region);
   };
 
@@ -1174,7 +1205,7 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
         const dot = el("span", {}, { background: depthColor(depth) });
         dot.className = "dot";
         const select = el("select", { name: "shape", "aria-label": `Shape of region ${rowRegions.length}` });
-        for (const v of ["rect", "circle"]) {
+        for (const v of ["rect", "circle", "container"]) {
           const o = el("option", { value: v });
           o.textContent = v;
           o.selected = r.shape === v;
@@ -1223,6 +1254,7 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
             "aria-label": `${k.toUpperCase()} of region ${rowRegions.length}, percent of parent`,
           });
           num.value = String(+(r[k] * 100).toFixed(1));
+          if (isContainer(r)) num.disabled = true;
           const box = cell("", `box ${k}`);
           box.dataset.label = k.toUpperCase();
           box.appendChild(num);
@@ -1234,7 +1266,7 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
           "aria-label": `Rotation of region ${rowRegions.length}, degrees clockwise`,
         });
         rot.value = String(rotationOf(r));
-        if (r.shape === "circle") rot.disabled = true;
+        if (r.shape === "circle" || isContainer(r)) rot.disabled = true;
         rotCell.appendChild(rot);
         const actions = cell("", "act");
         for (const [act, text, title] of [["focus", "⌖", "Focus this region in the overlay"], ["add-child", "+", "Add a nested region"], ["duplicate", "⧉", "Duplicate region and its children"], ["remove", "✕", "Remove region and its children"]]) {
@@ -1352,7 +1384,7 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
     const shape = value("shape"), role = value("role"), label = value("label");
     const level = field("level").valueAsNumber;
     for (const r of regions) {
-      if (shape) r.shape = shape;
+      if (shape) setShape(r, shape);
       if (role) r.role = role;
       if (label) r.label = label;
       // Size before position so the clamping sees the final size.
@@ -1383,8 +1415,7 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
     if (e.target.name === "label") region.label = e.target.value.trim();
     else if (e.target.name === "tags") region.tags = cleanTags(e.target.value);
     else if (e.target.name === "shape") {
-      region.shape = e.target.value;
-      if (region.shape === "circle") delete region.rotation;
+      setShape(region, e.target.value);
       syncBox(region);
     } else if (e.target.name === "rotation") {
       const v = e.target.valueAsNumber;
@@ -1599,6 +1630,10 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
     else if (b.dataset.act === "undo") undo();
     else if (b.dataset.act === "redo") redo();
     else if (b.dataset.act === "delete") removeSelected();
+    else if (b.dataset.act === "container") {
+      const region = addContainer(selected && layerOf(selected));
+      if (region) focusItem(region, "textarea");
+    }
     else if (b.dataset.act === "copy") {
       const json = JSON.stringify(exportAll(), null, 2);
       Promise.resolve()
@@ -1831,7 +1866,7 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
   setCollapsed(startCollapsed, false);
   const HINT = "Hover, tap or Tab to a shape to read its annotation.";
 
-  const nameOf = (r) => r.label || `${r.shape} region`;
+  const nameOf = (r) => r.label || (isContainer(r) ? `${r.role === "group" ? "" : r.role + " "}container` : `${r.shape} region`);
   // "Illustration › Sun › Sunspot, note, level 3": where the region sits in the nesting.
   const readText = (region) => {
     const chain = locate(region)?.chain || [region];
