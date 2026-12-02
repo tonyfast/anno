@@ -13,6 +13,7 @@ import {
   identFor, containerFor, annotationBox,
 } from "./targets.js";
 import { loadPublished, validateAnnoData } from "./published.js";
+import { labelContent } from "./labels.js";
 import { createStorage } from "./storage.js";
 import { layers } from "./state.js";
 import {
@@ -181,7 +182,8 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
         const isCurrent = !reading && region === selected;
         const container = isContainer(region);
         // A labelled terminal (leaf) region carries its label as real text content, not an aria-label.
-        const textLeaf = !!region.label && !region.children.length;
+        const content = labelContent(region);
+        const textLeaf = !!content.text && !region.children.length;
         const node = el(
           "div",
           {
@@ -189,7 +191,7 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
             "data-anno-level": depth + 1,
             role: region.role || "group",
             // Readers get no invented name: without a label the region stays unnamed.
-            ...(textLeaf || (reading && !region.label) ? {} : { "aria-label": region.label || `${region.shape} region` }),
+            ...(textLeaf || (reading && !content.text) ? {} : { "aria-label": content.text || `${region.shape} region` }),
             tabindex: "0",
           },
           {
@@ -267,12 +269,13 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
             whiteSpace: "pre-wrap",
             overflowWrap: "anywhere",
             pointerEvents: "none",
-            display: region.label ? "block" : "none",
+            display: content.text ? "block" : "none",
             ...(reading ? { maxHeight: "100%", overflow: "hidden" } : {}),
           },
         );
-        label.textContent = region.label || "";
-        if (!region.label) label.setAttribute("data-empty", "");
+        if (content.html === null) label.textContent = content.text;
+        else label.innerHTML = content.html;
+        if (!content.text) label.setAttribute("data-empty", "");
         // Reading mode: hide the chip from view until hover, focus or tap reveals it. A text leaf keeps it
         // in the accessibility tree (transparent, not display:none); other regions are named by aria-label.
         if (reading) {
@@ -618,6 +621,7 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
       }
     }
     css(label, { display: "block", pointerEvents: "auto", minWidth: "min(160px, 90vw)", maxWidth: "min(320px, 90vw)", outline: "2px solid #fff" });
+    if (region.labelFormat === "html") label.textContent = region.label;
     label.contentEditable = "plaintext-only";
     label.focus();
     const range = document.createRange();
@@ -798,7 +802,14 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
           type: "text", name: "o-tags", placeholder: "tags, comma separated", "aria-label": `Tags, level ${depth + 1}`,
         });
         tags.value = cleanTags(r.tags).join(", ");
-        item.append(label, role, level, tags);
+        const labelFormat = el("select", { name: "o-labelFormat", "aria-label": `Label format, level ${depth + 1}` });
+        for (const value of ["text", "html"]) {
+          const option = el("option", { value });
+          option.textContent = value === "text" ? "Text" : "HTML";
+          labelFormat.appendChild(option);
+        }
+        labelFormat.value = r.labelFormat || "text";
+        item.append(label, labelFormat, role, level, tags);
         if (r._annoSource) {
           const source = el("small");
           source.textContent = `Session source: ${r._annoSource}`;
@@ -870,7 +881,7 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
 
   // Keep the matching fields in the table row and the outline item equal without rebuilding either.
   const syncFields = (region, source) => {
-    const values = { label: region.label || "", tags: cleanTags(region.tags).join(", "), role: region.role || "group", shape: region.shape };
+    const values = { label: region.label || "", labelFormat: region.labelFormat || "text", tags: cleanTags(region.tags).join(", "), role: region.role || "group", shape: region.shape };
     const tr = tbody.querySelector(`tr[data-row="${rowRegions.indexOf(region)}"]`);
     const item = itemOf.get(region);
     for (const [name, value] of Object.entries(values)) {
@@ -920,6 +931,9 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
     const l = region && layerOf(region);
     if (!l) return;
     if (e.target.name === "o-label") region.label = e.target.value.trim();
+    else if (e.target.name === "o-labelFormat") {
+      if (e.target.value === "html") region.labelFormat = "html"; else delete region.labelFormat;
+    }
     else if (e.target.name === "o-role") region.role = e.target.value;
     else if (e.target.name === "o-tags") region.tags = cleanTags(e.target.value);
     else return;
@@ -1006,7 +1020,7 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
     snap.flatMap((json) => {
       const out = [];
       const walk = (list, d) => list.forEach((r) => {
-        out.push({ d, label: r.label, tags: (r.tags || []).join(), role: r.role, shape: r.shape, box: [r.x, r.y, r.w, r.h].map((v) => +v.toFixed(4)).join() });
+        out.push({ d, label: r.label, labelFormat: r.labelFormat || "text", tags: (r.tags || []).join(), role: r.role, shape: r.shape, box: [r.x, r.y, r.w, r.h].map((v) => +v.toFixed(4)).join() });
         walk(r.children, d + 1);
       });
       walk(JSON.parse(json), 0);
@@ -1029,6 +1043,7 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
     if (changed.length > 1) return { kind: "edit", text: `Edited ${plural(changed.length)}` };
     const x = a[changed[0]], y = b[changed[0]];
     if (x.label !== y.label) return { kind: "label", text: `Label: ${y.label ? `“${y.label.slice(0, 24)}”` : "(empty)"}` };
+    if (x.labelFormat !== y.labelFormat) return { kind: "edit", text: `Label format: ${y.labelFormat}` };
     if (x.role !== y.role) return { kind: "edit", text: `Role: ${y.role}` };
     if (x.tags !== y.tags) return { kind: "edit", text: `Tags: ${y.tags || "none"}` };
     if (x.shape !== y.shape) return { kind: "edit", text: `Shape: ${y.shape}` };
@@ -1243,11 +1258,18 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
           name: "label", rows: "1", placeholder: "label", "aria-label": `Label of region ${rowRegions.length}`,
         });
         input.value = r.label || "";
+        const labelFormat = el("select", { name: "labelFormat", "aria-label": `Label format of region ${rowRegions.length}` });
+        for (const value of ["text", "html"]) {
+          const option = el("option", { value });
+          option.textContent = value === "text" ? "Text" : "HTML";
+          labelFormat.appendChild(option);
+        }
+        labelFormat.value = r.labelFormat || "text";
         const tagInput = el("input", {
           type: "text", name: "tags", placeholder: "tags", "aria-label": `Tags of region ${rowRegions.length}`,
         });
         tagInput.value = cleanTags(r.tags).join(", ");
-        text.append(input, tagInput);
+        text.append(input, labelFormat, tagInput);
         for (const k of ["x", "y", "w", "h"]) {
           const num = el("input", {
             type: "number", name: k, min: k === "w" || k === "h" ? "0.1" : "0", max: "100", step: "0.1",
@@ -1413,6 +1435,9 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
     const l = region && layerOf(region);
     if (!l || e.target.type === "checkbox") return;
     if (e.target.name === "label") region.label = e.target.value.trim();
+    else if (e.target.name === "labelFormat") {
+      if (e.target.value === "html") region.labelFormat = "html"; else delete region.labelFormat;
+    }
     else if (e.target.name === "tags") region.tags = cleanTags(e.target.value);
     else if (e.target.name === "shape") {
       setShape(region, e.target.value);
@@ -1859,7 +1884,7 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
   setCollapsed(startCollapsed, false);
   const HINT = "Hover, tap or Tab to a shape to read its annotation.";
 
-  const nameOf = (r) => r.label || (isContainer(r) ? `${r.role === "group" ? "" : r.role + " "}container` : `${r.shape} region`);
+  const nameOf = (r) => labelContent(r).text || (isContainer(r) ? `${r.role === "group" ? "" : r.role + " "}container` : `${r.shape} region`);
   // "Illustration › Sun › Sunspot, note, level 3": where the region sits in the nesting.
   const readText = (region) => {
     const chain = locate(region)?.chain || [region];

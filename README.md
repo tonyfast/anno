@@ -115,6 +115,7 @@ Region coordinates are fractions of their parent. For inline SVGs with a `viewBo
 
 - Click **⌖ Pick** and choose an image or another element, then drag on it to draw a region. Drawing inside a region nests the new one.
 - Type a label and press Enter. Double-click a region to relabel it.
+- Each region's **Text / HTML** selector in the table or outline chooses how its label is interpreted. Text is the default. For HTML, enter markup such as `A <strong>bright</strong> star`; anno renders only the formatting tags `b`, `strong`, `i`, `em`, `u`, `s`, `del`, `ins`, `sub`, `sup`, `code`, `mark`, `small`, `span`, and `br`. Attributes, links, media, scripts, styles, and other unsupported markup are removed when rendering. HTML and HTML overlay exports also use sanitized markup; accessible names, the reader contents, SVG, COCO, and CVAT use plain text. JSON stores the original label and `"labelFormat": "html"` so it can be edited again: treat that raw JSON as untrusted and sanitize it before rendering elsewhere. Existing labels without `labelFormat` remain plain text.
 - On-image edit labels grow when the anno toolbar is narrower than half the viewport, up to twice their normal size. This is a layout-based approximation for zoomed-out pages, not a browser zoom measurement. While editing, the label can extend beyond a small region so its text is easier to read.
 - Click a region to select it; Delete removes it.
 - **Resize a shape on the image:** the current region is resizable with CSS `resize: both`. Click it (or focus its row) and drag the grip in its bottom-right corner. The new size is read back into the model, the X/Y/W/H fields and the JSON. While a region is current its label sits inside its top-left corner, and it can't grow past its parent.
@@ -144,7 +145,7 @@ Region coordinates are fractions of their parent. For inline SVGs with a `viewBo
 ## Layout
 
 - `src/bookmarklet.js`: the entry point (editor UI, outline, history, reader, import and pick flows)
-- `src/storage.js`, `published.js`, `targets.js`, `model.js`, `roles.js`, `dom.js`, `constants.js`, `state.js`: storage, published input, target identification and selectors, region model, roles, DOM helpers, constants and shared layers
+- `src/storage.js`, `published.js`, `targets.js`, `model.js`, `labels.js`, `roles.js`, `dom.js`, `constants.js`, `state.js`: storage, published input, target identification and selectors, region model, sanitized labels, roles, DOM helpers, constants and shared layers
 - `src/export.js`: HTML, JSON, COCO, CVAT and SVG exporters
 - `src/templates.js`: toolbar and reader markup and styles
 - `src/install.html`: install page template

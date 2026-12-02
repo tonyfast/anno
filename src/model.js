@@ -41,6 +41,7 @@ export const normalize = (r) => {
       : { x: num(r.x, 0), y: num(r.y, 0), w: Math.max(num(r.w, 1), 0.001), h: Math.max(num(r.h, 1), 0.001) }),
     ...(r.shape !== "circle" && !container && wrapAngle(r.rotation) ? { rotation: wrapAngle(r.rotation) } : {}),
     label: typeof r.label === "string" ? r.label : "",
+    ...(r.labelFormat === "html" ? { labelFormat: "html" } : {}),
     tags: cleanTags(r.tags),
     children: Array.isArray(r.children) ? r.children.map(normalize) : [],
     ...(sessionSources.has(r._annoSource) ? { _annoSource: r._annoSource } : {}),
@@ -71,6 +72,7 @@ export const strip = (r) => ({
   x: +r.x.toFixed(4), y: +r.y.toFixed(4), w: +r.w.toFixed(4), h: +r.h.toFixed(4),
   ...(rotationOf(r) ? { rotation: rotationOf(r) } : {}),
   label: r.label,
+  ...(r.labelFormat === "html" ? { labelFormat: "html" } : {}),
   ...(cleanTags(r.tags).length ? { tags: cleanTags(r.tags) } : {}),
   children: r.children.map(strip),
 });

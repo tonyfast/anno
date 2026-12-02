@@ -77,6 +77,7 @@
         data-anno-mode="read" data-anno-json="annotations"&gt;&lt;/script&gt;</code></pre>
   <p>Use anno JSON, not COCO JSON. To safely embed arbitrary JSON, replace <code>&lt;</code> with <code>\u003c</code> within the JSON. Use either <code>data-anno-json</code> or <code>data-anno-src</code>; the existing <code>window.__anno_data__</code> takes precedence over either. Saved browser annotations take priority in edit mode; published annotations take priority in reading mode.</p>
   <ul>
+    <li>Each region's label format selector chooses <b>Text</b> (the default) or <b>HTML</b>. HTML labels support basic formatting only; attributes, links, scripts, media and other unsupported markup are removed when displayed or exported as HTML. JSON preserves the original markup, so sanitize it before rendering it elsewhere.</li>
     <li>Choose an element with <b>⌖ Pick</b>, then drag on it to draw a region; drawing inside a region nests it.</li>
     <li>Type a label and press Enter. Double-click a region to relabel it.</li>
     <li>The outline below the (collapsed) Table section lists the same regions as nested lists: edit labels, roles and levels, and indent or outdent items.</li>

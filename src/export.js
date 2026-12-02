@@ -3,6 +3,7 @@ import { cleanTags, strip, rotationOf, placeRegion, cornersOf, apply, IDENTITY }
 import { selectorsFor } from "./targets.js";
 import { depthColor } from "./constants.js";
 import { el } from "./dom.js";
+import { labelContent } from "./labels.js";
 
 export const exportAll = () => ({
   page: location.href,
@@ -86,17 +87,18 @@ export const exportVision = (format) => {
   images.forEach((image, index) => {
     image.annotations = [];
     walkBoxes(image.layer.root.children, { x: 0, y: 0, w: image.width, h: image.height }, (region, box) => {
+      const label = labelContent(region).text;
       const points = region.shape === "circle" ? polygonFor(box) : cornersOf(box).map((p) => [number(p.x), number(p.y)]);
       const xs = points.map((p) => p[0]), ys = points.map((p) => p[1]);
       const left = Math.min(...xs), top = Math.min(...ys);
       // CVAT boxes carry their own rotation; a turned ancestor (or a circle) becomes a polygon instead.
       const cvatBox = region.shape === "rect" && box.pure;
-      const annotation = { id: annotations.length + 1, image_id: index + 1, category_id: category(region.label),
+      const annotation = { id: annotations.length + 1, image_id: index + 1, category_id: category(label),
         bbox: [left, top, Math.max(...xs) - left, Math.max(...ys) - top].map(number),
         area: number(Math.abs(points.reduce((sum, p, i) => {
           const next = points[(i + 1) % points.length];
           return sum + (p[0] - left) * (next[1] - top) - (next[0] - left) * (p[1] - top);
-        }, 0)) / 2), segmentation: [points.flat()], iscrowd: 0, points, label: region.label || "(unlabeled)", tags: cleanTags(region.tags),
+        }, 0)) / 2), segmentation: [points.flat()], iscrowd: 0, points, label: label || "(unlabeled)", tags: cleanTags(region.tags),
         cvatBox, flat: [box.x, box.y, box.w, box.h].map(number), rotation: rotationOf(region) };
       annotations.push(annotation);
       image.annotations.push(annotation);
@@ -137,21 +139,22 @@ export const svgFor = (visuals) => {
   let offset = 0, clipId = 0;
   const esc = escapeMarkup;
   const regionSVG = (regions, parent, depth) => regions.map((r) => {
+    const label = labelContent(r).text;
     const box = { x: parent.x + r.x * parent.w, y: parent.y + r.y * parent.h, w: r.w * parent.w, h: r.h * parent.h };
     const turn = rotationOf(r) ? ` transform="rotate(${rotationOf(r)} ${number(box.x + box.w / 2)} ${number(box.y + box.h / 2)})"` : "";
     if (r.shape === "container") {
       const tags = cleanTags(r.tags);
-      return `<g role="${esc(r.role || "group")}"${tags.length ? ` data-anno-tags="${esc(tags.join(","))}"` : ""}${r.label ? ` aria-label="${esc(r.label)}"` : ""}>${r.label ? `<title>${esc(r.label)}</title>` : ""}${regionSVG(r.children, parent, depth + 1)}</g>`;
+      return `<g role="${esc(r.role || "group")}"${tags.length ? ` data-anno-tags="${esc(tags.join(","))}"` : ""}${label ? ` aria-label="${esc(label)}"` : ""}>${label ? `<title>${esc(label)}</title>` : ""}${regionSVG(r.children, parent, depth + 1)}</g>`;
     }
     const color = depthColor(depth), id = `clip-${++clipId}`;
     const shape = r.shape === "circle"
       ? `<ellipse cx="${number(box.x + box.w / 2)}" cy="${number(box.y + box.h / 2)}" rx="${number(box.w / 2)}" ry="${number(box.h / 2)}"/>`
       : `<rect x="${number(box.x)}" y="${number(box.y)}" width="${number(box.w)}" height="${number(box.h)}"/>`;
     const tags = cleanTags(r.tags);
-    return `<g${turn} role="${esc(r.role || "group")}"${tags.length ? ` data-anno-tags="${esc(tags.join(","))}"` : ""} ${r.label ? ` aria-label="${esc(r.label)}"` : ""}>${r.label ? `<title>${esc(r.label)}</title>` : ""}` +
+    return `<g${turn} role="${esc(r.role || "group")}"${tags.length ? ` data-anno-tags="${esc(tags.join(","))}"` : ""} ${label ? ` aria-label="${esc(label)}"` : ""}>${label ? `<title>${esc(label)}</title>` : ""}` +
       `<g fill="none" stroke="${color}" stroke-width="2">${shape}</g>` +
       `<clipPath id="${id}"><rect x="${number(box.x)}" y="${number(box.y)}" width="${number(box.w)}" height="${number(box.h)}"/></clipPath>` +
-      (r.label ? `<text x="${number(box.x + 3)}" y="${number(box.y + 13)}" clip-path="url(#${id})" fill="${color}" font-family="sans-serif" font-size="12">${esc(r.label)}</text>` : "") +
+      (label ? `<text x="${number(box.x + 3)}" y="${number(box.y + 13)}" clip-path="url(#${id})" fill="${color}" font-family="sans-serif" font-size="12">${esc(label)}</text>` : "") +
       regionSVG(r.children, box, depth + 1) + "</g>";
   }).join("");
   const content = visuals.map(({ layer, width: w, height: h }) => {
@@ -172,10 +175,11 @@ export const exportVisual = (format) => {
   const overlayOnly = format === "html-overlay";
   const unnamedRoles = new Set(["presentation", "caption", "code", "deletion", "emphasis", "insertion", "paragraph", "strong", "subscript", "superscript"]);
   const regionHTML = (regions, depth) => regions.map((r) => {
+    const content = labelContent(r);
     const role = r.role || "group";
     const presentation = role === "presentation";
     const named = !unnamedRoles.has(role);
-    const name = named && r.label ? ` aria-label="${escapeMarkup(r.label)}"` : "";
+    const name = named && content.text ? ` aria-label="${escapeMarkup(content.text)}"` : "";
     const focus = presentation ? "" : ' tabindex="0"';
     const level = role === "heading" ? ` aria-level="${Math.min(depth + 1, 6)}"` : "";
     const tags = cleanTags(r.tags);
@@ -186,9 +190,9 @@ export const exportVisual = (format) => {
       : `--color:${depthColor(depth)};--radius:${r.shape === "circle" ? "50%" : "2px"}`;
     const style = `${position}left:${r.x * 100}%;top:${r.y * 100}%;width:${r.w * 100}%;height:${r.h * 100}%;${rotationOf(r) ? `transform:rotate(${rotationOf(r)}deg);` : ""}${shapeStyle}`;
     const labelStyle = overlayOnly ? ' style="position:absolute;inset:0;box-sizing:border-box;overflow:hidden;overflow-wrap:anywhere;white-space:pre-wrap;color:#fff;text-shadow:0 1px 2px #000,0 0 3px #000;pointer-events:none"' : "";
-    const label = r.label ? `<span class="anno-label"${named ? ' aria-hidden="true"' : ""}${labelStyle}>${escapeMarkup(r.label)}</span>` : "";
+    const label = content.text ? `<span class="anno-label"${named ? ' aria-hidden="true"' : ""}${labelStyle}>${content.html === null ? escapeMarkup(content.text) : content.html}</span>` : "";
     if (r.shape === "container") {
-      const label = r.label && named ? ` aria-label="${escapeMarkup(r.label)}"` : "";
+      const label = content.text && named ? ` aria-label="${escapeMarkup(content.text)}"` : "";
       return `<div class="anno-region anno-container" data-anno-region="container" data-anno-level="${depth + 1}" role="${escapeMarkup(role)}"${label}${tagAttr} style="${position}inset:0">${regionHTML(r.children, depth + 1)}</div>`;
     }
     return `<div class="anno-region" data-anno-region="${escapeMarkup(r.shape)}" data-anno-level="${depth + 1}" role="${escapeMarkup(role)}"${name}${level}${tagAttr}${focus} style="${style}">${label}${regionHTML(r.children, depth + 1)}</div>`;
