@@ -1,3 +1,16 @@
+export const validateAnnoData = (data) => {
+  const validRegions = (regions) => Array.isArray(regions) && regions.every((region) =>
+    region && typeof region === "object" && !Array.isArray(region) &&
+    (region.children === undefined || validRegions(region.children)));
+  if (!data || typeof data !== "object" || Array.isArray(data) || !Array.isArray(data.images) ||
+      !data.images.every((entry) => entry && typeof entry.src === "string" && validRegions(entry.regions) &&
+        (entry.role === undefined || typeof entry.role === "string") &&
+          (entry.selectors === undefined || (Array.isArray(entry.selectors) && entry.selectors.every((c) => typeof c === "string"))))) {
+    throw new Error("Expected anno JSON with an images array containing src and regions; other export formats are not supported.");
+  }
+  return data;
+};
+
 export const loadPublished = async (globalData, dataURL, dataId) => {
   if (dataURL !== null && dataId !== null) throw new Error("Use either data-anno-src or data-anno-json, not both.");
   let data = globalData;
@@ -13,14 +26,5 @@ export const loadPublished = async (globalData, dataURL, dataId) => {
     data = await response.json();
   }
   if ((data === null || data === undefined) && dataURL === null && dataId === null) return null;
-  const validRegions = (regions) => Array.isArray(regions) && regions.every((region) =>
-    region && typeof region === "object" && !Array.isArray(region) &&
-    (region.children === undefined || validRegions(region.children)));
-  if (!data || typeof data !== "object" || Array.isArray(data) || !Array.isArray(data.images) ||
-      !data.images.every((entry) => entry && typeof entry.src === "string" && validRegions(entry.regions) &&
-        (entry.role === undefined || typeof entry.role === "string") &&
-          (entry.selectors === undefined || (Array.isArray(entry.selectors) && entry.selectors.every((c) => typeof c === "string"))))) {
-    throw new Error("Expected anno JSON with an images array containing src and regions; other export formats are not supported.");
-  }
-  return data;
+  return validateAnnoData(data);
 };

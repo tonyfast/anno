@@ -15,9 +15,11 @@ export const focusCSS =
   "@media (forced-colors:active){[data-anno-shape]{box-shadow:none!important;outline:2px solid CanvasText;outline-offset:-2px}}";
 
 export const importControls = `<details data-import>
-  <summary>Load URL</summary>
+  <summary>Load annotations</summary>
   <label>Annotation JSON URL <input data-import-url type="url" placeholder="https://example.com/annotations.json"></label>
-  <button type="button" data-import-load>Load annotations</button>
+  <button type="button" data-import-load>Load URL</button>
+  <label>Or paste anno JSON <textarea data-import-text rows="4" placeholder="Paste anno JSON here"></textarea></label>
+  <button type="button" data-import-paste>Load pasted JSON</button>
   <div data-import-status role="status" aria-live="polite"></div>
   <div data-import-reassign hidden>
     <span data-import-pending></span>
@@ -60,6 +62,7 @@ export const toolbarHTML = () => `
       [data-export-fallback][hidden] { display:none }
       [data-import] { padding:6px 8px; overflow-wrap:anywhere }
       [data-import-url] { max-width:100%; box-sizing:border-box }
+      [data-import-text] { display:block; width:100%; min-height:5em }
       input:focus, select:focus, textarea:focus { outline:2px solid #2a9d8f; border-color:transparent }
       textarea[name="label"] { width:110px; min-height:24px; resize:vertical; display:block }
       input[name="tags"] { width:110px; box-sizing:border-box; display:block; margin-top:2px }
@@ -243,6 +246,7 @@ export const readerHTML = () => `
       select, textarea { font:inherit; color:#eee; background:#111; border:1px solid #555; border-radius:4px; padding:2px 4px; box-sizing:border-box }
       [data-import] { padding:6px 8px; overflow-wrap:anywhere }
       [data-import-url] { max-width:100%; box-sizing:border-box }
+      [data-import-text] { display:block; width:100%; min-height:5em }
       [data-export-fallback] { padding:6px 8px }
       [data-export-fallback] textarea { display:block; width:100%; min-height:5em }
       [data-export-fallback][hidden] { display:none }

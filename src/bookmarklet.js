@@ -12,7 +12,7 @@ import {
   replacedSelector, idBase, stableId, NO_CHILDREN, isReplaced, cssPath, selectorsFor, candidateNode, entryNode,
   identFor, containerFor, annotationBox,
 } from "./targets.js";
-import { loadPublished } from "./published.js";
+import { loadPublished, validateAnnoData } from "./published.js";
 import { createStorage } from "./storage.js";
 import { layers } from "./state.js";
 import {
@@ -2089,16 +2089,27 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
     importStatus(`Skipped ${entry.src}.`);
   };
 
-  const importURL = async (input) => {
+  let pastedImportCount = 0;
+  const importAnnotations = async (input, pasted) => {
     if (importing) return;
     importing = true;
-    importPanels.forEach((root) => { root.querySelector("[data-import-load]").disabled = true; });
+    importPanels.forEach((root) => {
+      root.querySelector("[data-import-load]").disabled = true;
+      root.querySelector("[data-import-paste]").disabled = true;
+    });
     try {
-      if (!input.trim()) throw new Error("Enter an annotation JSON URL.");
-      const source = new URL(input.trim(), document.baseURI).href;
-      if (sessionSources.has(source)) throw new Error("This URL has already been loaded in this session.");
+      if (pendingImport) throw new Error("Reassign or skip the unmatched targets before loading another annotation.");
+      if (!input.trim()) throw new Error(pasted ? "Paste anno JSON." : "Enter an annotation JSON URL.");
       importStatus("Loading annotations…");
-      const data = await loadPublished(null, source, null);
+      let source, data;
+      if (pasted) {
+        data = validateAnnoData(JSON.parse(input));
+        source = `Pasted JSON ${++pastedImportCount}`;
+      } else {
+        source = new URL(input.trim(), document.baseURI).href;
+        if (sessionSources.has(source)) throw new Error("This URL has already been loaded in this session.");
+        data = await loadPublished(null, source, null);
+      }
       if (destroyed) return;
       const replaced = [...document.querySelectorAll(replacedSelector)].filter((node) =>
         !node.closest("[data-anno-layer], [data-anno-toolbar], [data-anno-reader]"));
@@ -2125,12 +2136,17 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
       importStatus(`Could not load annotations: ${error.message}`);
     } finally {
       importing = false;
-      importPanels.forEach((root) => { root.querySelector("[data-import-load]").disabled = false; });
+      importPanels.forEach((root) => {
+        root.querySelector("[data-import-load]").disabled = false;
+        root.querySelector("[data-import-paste]").disabled = false;
+      });
     }
   };
   importPanels.forEach((root) => {
     root.querySelector("[data-import-load]").addEventListener("click", () =>
-      importURL(root.querySelector("[data-import-url]").value));
+      importAnnotations(root.querySelector("[data-import-url]").value, false));
+    root.querySelector("[data-import-paste]").addEventListener("click", () =>
+      importAnnotations(root.querySelector("[data-import-text]").value, true));
     root.querySelector("[data-import-pick]").addEventListener("click", reassignPending);
     root.querySelector("[data-import-skip]").addEventListener("click", skipPending);
   });
