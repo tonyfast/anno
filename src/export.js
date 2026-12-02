@@ -224,24 +224,25 @@ export const exportOptions = `<option value="html">HTML</option><option value="h
 
 export const exportControls = `<select aria-label="Export format" data-export-format>${exportOptions}</select>
   <button type="button" data-export-action="download" title="Download the selected export">Export</button>
-  <button type="button" data-export-action="copy" title="Copy the selected export as a data URI">Copy data URI</button>`;
+  <select aria-label="Copy format" data-copy-format><option value="data-uri">Data URI</option><option value="text">Raw text</option></select>
+  <button type="button" data-export-action="copy" title="Copy the selected export in the chosen copy format">Copy</button>`;
 
-export const exportFallback = `<div data-export-fallback hidden><label>Clipboard unavailable. Select and copy the data URI:
-  <textarea data-export-uri readonly aria-label="Export data URI"></textarea></label></div>`;
+export const exportFallback = `<div data-export-fallback hidden><label>Clipboard unavailable. Select and copy the export:
+  <textarea data-export-text readonly aria-label="Export to copy"></textarea></label></div>`;
 
 export const handleExport = (root, button) => {
   try {
     const result = prepareExport(root.querySelector("[data-export-format]").value);
     if (!result) return;
     if (button.dataset.exportAction === "download") return downloadExport(result);
-    const uri = exportDataURI(result);
+    const text = root.querySelector("[data-copy-format]").value === "text" ? result.text : exportDataURI(result);
     const fallback = root.querySelector("[data-export-fallback]");
-    const field = root.querySelector("[data-export-uri]");
+    const field = root.querySelector("[data-export-text]");
     fallback.hidden = true;
     field.value = "";
     const failed = (error) => {
-      console.error("anno: could not copy the export data URI:", error);
-      field.value = uri;
+      console.error("anno: could not copy the export:", error);
+      field.value = text;
       fallback.hidden = false;
       field.focus();
       field.select();
@@ -249,13 +250,13 @@ export const handleExport = (root, button) => {
     if (!navigator.clipboard?.writeText) return failed(new Error("Clipboard API unavailable"));
     let copy;
     try {
-      copy = navigator.clipboard.writeText(uri);
+      copy = navigator.clipboard.writeText(text);
     } catch (error) {
       return failed(error);
     }
     Promise.resolve(copy).then(() => {
       button.textContent = "Copied!";
-      setTimeout(() => { button.textContent = "Copy data URI"; }, 1200);
+      setTimeout(() => { button.textContent = "Copy"; }, 1200);
     }, failed);
   } catch (error) {
     console.error("anno export failed:", error);

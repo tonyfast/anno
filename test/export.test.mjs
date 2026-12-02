@@ -1,7 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 import { layers as sharedLayers } from "../src/state.js";
 import * as exporters from "../src/export.js";
+import { toolbarHTML, readerHTML } from "../src/templates.js";
 
 const region = {
   shape: "rect", role: "figure", label: "Parent & <A>", x: 0.1, y: 0.2, w: 0.5, h: 0.6,
@@ -159,38 +162,83 @@ test("data URIs round-trip the exact selected export, including Unicode", () => 
   }
 });
 
-test("copy exposes a selectable data URI when the clipboard is unavailable", () => {
-  const { handleExport, prepareExport, exportDataURI } = helpers([makeImage()]);
-  const field = { value: "", focus() { this.focused = true; }, select() { this.selected = true; } };
-  const fallback = { hidden: true };
-  const controls = {
-    "[data-export-format]": { value: "html" },
-    "[data-export-fallback]": fallback,
-    "[data-export-uri]": field,
+test("edit and reading controls offer and synchronize both copy formats", () => {
+  for (const html of [toolbarHTML(), readerHTML()]) {
+    assert.match(html, /<select aria-label="Copy format" data-copy-format><option value="data-uri">Data URI<\/option><option value="text">Raw text<\/option><\/select>/);
+    assert.match(html, /data-export-action="copy"[^>]*>Copy<\/button>/);
+  }
+  const source = readFileSync(new URL("../src/bookmarklet.js", import.meta.url), "utf8");
+  const start = source.indexOf('  for (const selector of ["[data-export-format]", "[data-copy-format]"])');
+  const end = source.indexOf("\n  // Switch the page", start);
+  assert.ok(start >= 0 && end > start);
+  const makeRoot = () => {
+    const selects = Object.fromEntries(["[data-export-format]", "[data-copy-format]"].map((selector) => [
+      selector, { value: "", addEventListener(event, callback) { this.change = callback; } },
+    ]));
+    return { selects, querySelector: (selector) => selects[selector] };
   };
-  handleExport({ querySelector: (selector) => controls[selector] }, { dataset: { exportAction: "copy" } });
-  assert.equal(fallback.hidden, false);
-  assert.equal(field.focused, true);
-  assert.equal(field.selected, true);
-  assert.equal(field.value, exportDataURI(prepareExport("html")));
+  const shadow = makeRoot(), rshadow = makeRoot();
+  runInNewContext(source.slice(start, end), { shadow, rshadow });
+  for (const selector of ["[data-export-format]", "[data-copy-format]"]) {
+    shadow.selects[selector].value = "first";
+    shadow.selects[selector].change();
+    assert.equal(rshadow.selects[selector].value, "first");
+    rshadow.selects[selector].value = "second";
+    rshadow.selects[selector].change();
+    assert.equal(shadow.selects[selector].value, "second");
+  }
 });
 
-test("copy exposes a selectable data URI when clipboard writes throw or reject", async () => {
+test("copy writes the selected representation of each export to the clipboard", async () => {
+  const image = makeImage();
+  image.root = { children: [{ ...region, label: "Café 🌞 & <tag>" }] };
+  let copied;
+  const { handleExport, prepareExport, exportDataURI } = helpers([image], {}, { writeText(text) { copied = text; } });
+  const controls = {
+    "[data-export-format]": { value: "" },
+    "[data-copy-format]": { value: "" },
+    "[data-export-fallback]": { hidden: false },
+    "[data-export-text]": { value: "old" },
+  };
+  for (const format of ["html", "html-overlay", "json", "coco", "cvat", "svg"]) {
+    for (const copyFormat of ["data-uri", "text"]) {
+      controls["[data-export-format]"].value = format;
+      controls["[data-copy-format]"].value = copyFormat;
+      const result = prepareExport(format);
+      const button = { dataset: { exportAction: "copy" } };
+      handleExport({ querySelector: (selector) => controls[selector] }, button);
+      assert.equal(copied, copyFormat === "text" ? result.text : exportDataURI(result), `${format}: ${copyFormat}`);
+      assert.equal(controls["[data-export-fallback]"].hidden, true);
+      assert.equal(controls["[data-export-text]"].value, "");
+      await Promise.resolve();
+      assert.equal(button.textContent, "Copied!");
+    }
+  }
+});
+
+test("copy exposes the selected representation when the clipboard is unavailable, throws or rejects", async () => {
   for (const clipboard of [
+    undefined,
     { writeText() { throw new Error("blocked"); } },
     { writeText() { return Promise.reject(new Error("blocked")); } },
   ]) {
-    const { handleExport } = helpers([makeImage()], {}, clipboard);
-    const field = { value: "", focus() {}, select() {} };
-    const fallback = { hidden: true };
-    const controls = {
-      "[data-export-format]": { value: "html" },
-      "[data-export-fallback]": fallback,
-      "[data-export-uri]": field,
-    };
-    handleExport({ querySelector: (selector) => controls[selector] }, { dataset: { exportAction: "copy" } });
-    await new Promise((resolve) => setImmediate(resolve));
-    assert.equal(fallback.hidden, false);
-    assert.ok(field.value.startsWith("data:text/html;charset=utf-8,"));
+    for (const copyFormat of ["data-uri", "text"]) {
+      const { handleExport, prepareExport, exportDataURI } = helpers([makeImage()], {}, clipboard);
+      const field = { value: "", focus() { this.focused = true; }, select() { this.selected = true; } };
+      const fallback = { hidden: true };
+      const controls = {
+        "[data-export-format]": { value: "html" },
+        "[data-copy-format]": { value: copyFormat },
+        "[data-export-fallback]": fallback,
+        "[data-export-text]": field,
+      };
+      const result = prepareExport("html");
+      handleExport({ querySelector: (selector) => controls[selector] }, { dataset: { exportAction: "copy" } });
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.equal(fallback.hidden, false);
+      assert.equal(field.focused, true);
+      assert.equal(field.selected, true);
+      assert.equal(field.value, copyFormat === "text" ? result.text : exportDataURI(result));
+    }
   }
 });

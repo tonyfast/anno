@@ -1971,10 +1971,12 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
       rcontents.focus();
     }
   });
-  const editExportFormat = shadow.querySelector("[data-export-format]");
-  const readExportFormat = rshadow.querySelector("[data-export-format]");
-  editExportFormat.addEventListener("change", () => { readExportFormat.value = editExportFormat.value; });
-  readExportFormat.addEventListener("change", () => { editExportFormat.value = readExportFormat.value; });
+  for (const selector of ["[data-export-format]", "[data-copy-format]"]) {
+    const editSelect = shadow.querySelector(selector);
+    const readSelect = rshadow.querySelector(selector);
+    editSelect.addEventListener("change", () => { readSelect.value = editSelect.value; });
+    readSelect.addEventListener("change", () => { editSelect.value = readSelect.value; });
+  }
 
   // Switch the page between the editing tools and the reading interface.
   const applyMode = () => {
