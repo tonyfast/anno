@@ -169,6 +169,7 @@ export const svgFor = (visuals) => {
 export const exportVisual = (format) => {
   const visuals = visualLayers().filter(({ layer }) => layer.root.children.length);
   if (format === "svg") return { text: `<?xml version="1.0" encoding="utf-8"?>\n${svgFor(visuals)}`, filename: "anno.svg", type: "image/svg+xml" };
+  const overlayOnly = format === "html-overlay";
   const unnamedRoles = new Set(["presentation", "caption", "code", "deletion", "emphasis", "insertion", "paragraph", "strong", "subscript", "superscript"]);
   const regionHTML = (regions, depth) => regions.map((r) => {
     const role = r.role || "group";
@@ -189,12 +190,14 @@ export const exportVisual = (format) => {
   }).join("");
   const content = visuals.map(({ layer, width, height }) => {
     const url = imageURL(layer);
-    const background = url ? `<img class="anno-background" src="${escapeMarkup(url)}" alt="" aria-hidden="true">` : "";
+    const background = !overlayOnly && url ? `<img class="anno-background" src="${escapeMarkup(url)}" alt="" aria-hidden="true">` : "";
     const layerRole = layer.role ? ` role="${escapeMarkup(layer.role)}"${layer.role === "presentation" ? "" : ` aria-label="${escapeMarkup(layer.name)}"`}` : "";
     return `<div class="anno-layer"${layerRole} style="aspect-ratio:${number(width)} / ${number(height)}">${background}${regionHTML(layer.root.children, 0)}</div>`;
   }).join("");
-  const text = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeMarkup(document.title || "Annotations")}</title><style>body{margin:1rem;font:12px/1.4 system-ui,sans-serif}.anno-layer{position:relative;width:100%;background:#eee;margin-bottom:1rem}.anno-background{position:absolute;width:100%;height:100%;inset:0}.anno-region{position:absolute;box-sizing:border-box}.anno-region::before{content:"";position:absolute;inset:0;box-shadow:inset 0 0 0 2px var(--color);border-radius:var(--radius);pointer-events:none}.anno-container::before{display:none}.anno-label{position:absolute;inset:0;box-sizing:border-box;overflow:hidden;overflow-wrap:anywhere;white-space:pre-wrap;color:#fff;text-shadow:0 1px 2px #000,0 0 3px #000;pointer-events:none}@media (forced-colors:active){.anno-region::before{box-shadow:none;outline:2px solid CanvasText;outline-offset:-2px}}</style></head><body>${content}</body></html>`;
-  return { text, filename: "anno.html", type: "text/html" };
+  const layerBackground = overlayOnly ? "transparent" : "#eee";
+  const backgroundStyle = overlayOnly ? "" : ".anno-background{position:absolute;width:100%;height:100%;inset:0}";
+  const text = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeMarkup(document.title || "Annotations")}</title><style>body{margin:1rem;font:12px/1.4 system-ui,sans-serif}.anno-layer{position:relative;width:100%;background:${layerBackground};margin-bottom:1rem}${backgroundStyle}.anno-region{position:absolute;box-sizing:border-box}.anno-region::before{content:"";position:absolute;inset:0;box-shadow:inset 0 0 0 2px var(--color);border-radius:var(--radius);pointer-events:none}.anno-container::before{display:none}.anno-label{position:absolute;inset:0;box-sizing:border-box;overflow:hidden;overflow-wrap:anywhere;white-space:pre-wrap;color:#fff;text-shadow:0 1px 2px #000,0 0 3px #000;pointer-events:none}@media (forced-colors:active){.anno-region::before{box-shadow:none;outline:2px solid CanvasText;outline-offset:-2px}}</style></head><body>${content}</body></html>`;
+  return { text, filename: overlayOnly ? "anno-overlay.html" : "anno.html", type: "text/html" };
 };
 
 export const prepareExport = (format) => {
@@ -216,7 +219,7 @@ export const downloadExport = (result) => {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
 
-export const exportOptions = `<option value="html">HTML</option><option value="json">JSON</option>
+export const exportOptions = `<option value="html">HTML</option><option value="html-overlay">HTML overlay</option><option value="json">JSON</option>
   <option value="coco">COCO JSON</option><option value="cvat">CVAT XML</option><option value="svg">SVG</option>`;
 
 export const exportControls = `<select aria-label="Export format" data-export-format>${exportOptions}</select>

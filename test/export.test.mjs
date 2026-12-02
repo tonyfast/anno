@@ -77,6 +77,18 @@ test("HTML layers fill their parent while retaining their exported aspect ratio"
   assert.match(html, /left:10%;top:20%;width:50%;height:60%/);
 });
 
+test("HTML overlay exports keep the annotation layer but omit artwork", () => {
+  const { exportVisual, prepareExport } = helpers([makeImage(), makeContainer()]);
+  const result = prepareExport("html-overlay");
+  assert.equal(result.filename, "anno-overlay.html");
+  assert.equal(result.type, "text/html");
+  assert.match(result.text, /class="anno-layer" style="aspect-ratio:400 \/ 200"/);
+  assert.match(result.text, /class="anno-region" data-anno-region="rect"/);
+  assert.match(result.text, /\.anno-layer\{position:relative;width:100%;background:transparent/);
+  assert.doesNotMatch(result.text, /anno-background|fixture\.png|<img\b/);
+  assert.doesNotMatch(exportVisual("html-overlay").text, /Container/);
+});
+
 test("HTML label spans fill their regions without obscuring or intercepting nested regions", () => {
   const html = helpers([makeImage()]).exportVisual("html").text;
   assert.match(html, /\.anno-label\{position:absolute;inset:0;box-sizing:border-box;/);
@@ -138,7 +150,7 @@ test("data URIs round-trip the exact selected export, including Unicode", () => 
   const image = makeImage();
   image.root = { children: [{ ...region, label: "Café 🌞 & <tag>" }] };
   const { prepareExport, exportDataURI } = helpers([image]);
-  for (const format of ["html", "json", "coco", "cvat", "svg"]) {
+  for (const format of ["html", "html-overlay", "json", "coco", "cvat", "svg"]) {
     const result = prepareExport(format);
     const uri = exportDataURI(result);
     const prefix = `data:${result.type};charset=utf-8,`;
