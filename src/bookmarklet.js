@@ -1633,13 +1633,6 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
     else if (b.dataset.act === "container") {
       const region = addContainer(selected && layerOf(selected));
       if (region) focusItem(region, "textarea");
-    }
-    else if (b.dataset.act === "copy") {
-      const json = JSON.stringify(exportAll(), null, 2);
-      Promise.resolve()
-        .then(() => navigator.clipboard.writeText(json))
-        .then(() => (b.textContent = "Copied!"), () => { console.log(json); b.textContent = "See console"; })
-        .then(() => setTimeout(() => (b.textContent = "Copy JSON"), 1200));
     } else if (b.dataset.act === "hide") toggle();
     else if (b.dataset.act === "close") destroy();
   });

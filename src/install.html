@@ -61,7 +61,7 @@
   <p>To start anno in edit mode without the bookmarklet, add this after the content you want to annotate, just before <code>&lt;/body&gt;</code>:</p>
   <pre><code>&lt;script src="https://tonyfast.github.io/anno/bookmarklet.js"&gt;&lt;/script&gt;</code></pre>
   <p>Use <b>⌖ Pick</b> to select an element. You can instead host the built <code>bookmarklet.js</code> yourself and use its URL in <code>src</code>. Your page's Content Security Policy must allow that script origin.</p>
-  <p>To open published annotations in reading mode, first save the output of <b>Copy JSON</b> as <code>annotations.json</code> next to your page, then use:</p>
+  <p>To open published annotations in reading mode, first select <b>JSON</b>, click <b>Export</b>, and save the downloaded file as <code>annotations.json</code> next to your page, then use:</p>
   <pre><code>&lt;script src="https://tonyfast.github.io/anno/bookmarklet.js"
         data-anno-mode="read" data-anno-src="annotations.json"&gt;&lt;/script&gt;</code></pre>
   <p>The JSON URL is relative to the page and must be accessible without credentials; cross-origin requests require CORS permission. Published regions are attached to matching elements automatically.</p>
@@ -92,7 +92,7 @@
     <li>Tick several rows to change them together with the bar that appears under the table.</li>
     <li>Click a region (or its table row) to make it current, then drag the grip in its bottom-right corner to resize it.</li>
     <li>Click a region (or its table row) to select it; Delete removes it.</li>
-    <li>The form's table lists every shape, its ARIA role, label, tags (free-form, comma separated), level (nesting) and box; edit, add (+), duplicate (⧉), remove (✕) and reorder (drag ⠿, ▲/▼, or Alt+Up/Down) rows there too. <b>Copy JSON</b> copies the nested annotations; <b>Export</b> downloads HTML, HTML overlay (transparent annotation layers without the artwork), JSON, COCO, CVAT or SVG. Choose <b>Data URI</b> or <b>Raw text</b> and click <b>Copy</b> to copy the selected export. Work is also kept in the browser per page.</li>
+    <li>The form's table lists every shape, its ARIA role, label, tags (free-form, comma separated), level (nesting) and box; edit, add (+), duplicate (⧉), remove (✕) and reorder (drag ⠿, ▲/▼, or Alt+Up/Down) rows there too. <b>Export</b> downloads HTML, HTML overlay (transparent annotation layers without the artwork), JSON, COCO, CVAT or SVG. Choose <b>Data URI</b> or <b>Raw text</b> and click <b>Copy</b> to copy the selected export. Work is also kept in the browser per page.</li>
   </ul>
   <script id="anno-src" type="text/plain">{{CODE}}</script>
   <script>

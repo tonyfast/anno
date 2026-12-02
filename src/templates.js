@@ -166,7 +166,6 @@ export const toolbarHTML = () => `
       <button data-act="undo" title="Undo (Ctrl/Cmd+Z)" aria-label="Undo" disabled>↶</button>
       <button data-act="redo" title="Redo (Ctrl/Cmd+Shift+Z)" aria-label="Redo" disabled>↷</button>
       <button data-act="delete" title="Delete selected region (Del)">🗑</button>
-      <button data-act="copy" title="Copy annotations as JSON">Copy JSON</button>
       ${exportControls}
       <button data-act="read" title="Reading mode: hide the editing tools and just read the annotations">👓 Read</button>
       <button data-act="hide" title="Show/hide layers">👁</button>

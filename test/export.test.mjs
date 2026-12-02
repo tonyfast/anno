@@ -166,6 +166,7 @@ test("edit and reading controls offer and synchronize both copy formats", () => 
   for (const html of [toolbarHTML(), readerHTML()]) {
     assert.match(html, /<select aria-label="Copy format" data-copy-format><option value="data-uri">Data URI<\/option><option value="text">Raw text<\/option><\/select>/);
     assert.match(html, /data-export-action="copy"[^>]*>Copy<\/button>/);
+    assert.doesNotMatch(html, /data-act="copy"|Copy JSON/);
   }
   const source = readFileSync(new URL("../src/bookmarklet.js", import.meta.url), "utf8");
   const start = source.indexOf('  for (const selector of ["[data-export-format]", "[data-copy-format]"])');
