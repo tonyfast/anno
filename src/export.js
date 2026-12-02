@@ -180,11 +180,16 @@ export const exportVisual = (format) => {
     const level = role === "heading" ? ` aria-level="${Math.min(depth + 1, 6)}"` : "";
     const tags = cleanTags(r.tags);
     const tagAttr = tags.length ? ` data-anno-tags="${escapeMarkup(tags.join(","))}"` : "";
-    const style = `left:${r.x * 100}%;top:${r.y * 100}%;width:${r.w * 100}%;height:${r.h * 100}%;${rotationOf(r) ? `transform:rotate(${rotationOf(r)}deg);` : ""}--color:${depthColor(depth)};--radius:${r.shape === "circle" ? "50%" : "2px"}`;
-    const label = r.label ? `<span class="anno-label"${named ? ' aria-hidden="true"' : ""}>${escapeMarkup(r.label)}</span>` : "";
+    const position = overlayOnly ? "position:absolute;box-sizing:border-box;" : "";
+    const shapeStyle = overlayOnly
+      ? `outline:2px solid ${depthColor(depth)};outline-offset:-2px;border-radius:${r.shape === "circle" ? "50%" : "2px"}`
+      : `--color:${depthColor(depth)};--radius:${r.shape === "circle" ? "50%" : "2px"}`;
+    const style = `${position}left:${r.x * 100}%;top:${r.y * 100}%;width:${r.w * 100}%;height:${r.h * 100}%;${rotationOf(r) ? `transform:rotate(${rotationOf(r)}deg);` : ""}${shapeStyle}`;
+    const labelStyle = overlayOnly ? ' style="position:absolute;inset:0;box-sizing:border-box;overflow:hidden;overflow-wrap:anywhere;white-space:pre-wrap;color:#fff;text-shadow:0 1px 2px #000,0 0 3px #000;pointer-events:none"' : "";
+    const label = r.label ? `<span class="anno-label"${named ? ' aria-hidden="true"' : ""}${labelStyle}>${escapeMarkup(r.label)}</span>` : "";
     if (r.shape === "container") {
       const label = r.label && named ? ` aria-label="${escapeMarkup(r.label)}"` : "";
-      return `<div class="anno-region anno-container" data-anno-region="container" data-anno-level="${depth + 1}" role="${escapeMarkup(role)}"${label}${tagAttr} style="inset:0">${regionHTML(r.children, depth + 1)}</div>`;
+      return `<div class="anno-region anno-container" data-anno-region="container" data-anno-level="${depth + 1}" role="${escapeMarkup(role)}"${label}${tagAttr} style="${position}inset:0">${regionHTML(r.children, depth + 1)}</div>`;
     }
     return `<div class="anno-region" data-anno-region="${escapeMarkup(r.shape)}" data-anno-level="${depth + 1}" role="${escapeMarkup(role)}"${name}${level}${tagAttr}${focus} style="${style}">${label}${regionHTML(r.children, depth + 1)}</div>`;
   }).join("");
@@ -192,12 +197,12 @@ export const exportVisual = (format) => {
     const url = imageURL(layer);
     const background = !overlayOnly && url ? `<img class="anno-background" src="${escapeMarkup(url)}" alt="" aria-hidden="true">` : "";
     const layerRole = layer.role ? ` role="${escapeMarkup(layer.role)}"${layer.role === "presentation" ? "" : ` aria-label="${escapeMarkup(layer.name)}"`}` : "";
-    return `<div class="anno-layer"${layerRole} style="aspect-ratio:${number(width)} / ${number(height)}">${background}${regionHTML(layer.root.children, 0)}</div>`;
+    const layerStyle = overlayOnly ? "position:relative;width:100%;font:12px/1.4 system-ui,sans-serif;" : "";
+    return `<div class="anno-layer"${layerRole} style="${layerStyle}aspect-ratio:${number(width)} / ${number(height)}">${background}${regionHTML(layer.root.children, 0)}</div>`;
   }).join("");
-  const layerBackground = overlayOnly ? "transparent" : "#eee";
-  const backgroundStyle = overlayOnly ? "" : ".anno-background{position:absolute;width:100%;height:100%;inset:0}";
-  const text = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeMarkup(document.title || "Annotations")}</title><style>body{margin:1rem;font:12px/1.4 system-ui,sans-serif}.anno-layer{position:relative;width:100%;background:${layerBackground};margin-bottom:1rem}${backgroundStyle}.anno-region{position:absolute;box-sizing:border-box}.anno-region::before{content:"";position:absolute;inset:0;box-shadow:inset 0 0 0 2px var(--color);border-radius:var(--radius);pointer-events:none}.anno-container::before{display:none}.anno-label{position:absolute;inset:0;box-sizing:border-box;overflow:hidden;overflow-wrap:anywhere;white-space:pre-wrap;color:#fff;text-shadow:0 1px 2px #000,0 0 3px #000;pointer-events:none}@media (forced-colors:active){.anno-region::before{box-shadow:none;outline:2px solid CanvasText;outline-offset:-2px}}</style></head><body>${content}</body></html>`;
-  return { text, filename: overlayOnly ? "anno-overlay.html" : "anno.html", type: "text/html" };
+  if (overlayOnly) return { text: content, filename: "anno-overlay.html", type: "text/html" };
+  const text = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeMarkup(document.title || "Annotations")}</title><style>body{margin:1rem;font:12px/1.4 system-ui,sans-serif}.anno-layer{position:relative;width:100%;background:#eee;margin-bottom:1rem}.anno-background{position:absolute;width:100%;height:100%;inset:0}.anno-region{position:absolute;box-sizing:border-box}.anno-region::before{content:"";position:absolute;inset:0;box-shadow:inset 0 0 0 2px var(--color);border-radius:var(--radius);pointer-events:none}.anno-container::before{display:none}.anno-label{position:absolute;inset:0;box-sizing:border-box;overflow:hidden;overflow-wrap:anywhere;white-space:pre-wrap;color:#fff;text-shadow:0 1px 2px #000,0 0 3px #000;pointer-events:none}@media (forced-colors:active){.anno-region::before{box-shadow:none;outline:2px solid CanvasText;outline-offset:-2px}}</style></head><body>${content}</body></html>`;
+  return { text, filename: "anno.html", type: "text/html" };
 };
 
 export const prepareExport = (format) => {

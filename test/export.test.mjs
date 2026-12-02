@@ -80,16 +80,35 @@ test("HTML layers fill their parent while retaining their exported aspect ratio"
   assert.match(html, /left:10%;top:20%;width:50%;height:60%/);
 });
 
-test("HTML overlay exports keep the annotation layer but omit artwork", () => {
+test("HTML overlay exports only self-contained layer fragments without artwork", () => {
   const { exportVisual, prepareExport } = helpers([makeImage(), makeContainer()]);
   const result = prepareExport("html-overlay");
   assert.equal(result.filename, "anno-overlay.html");
   assert.equal(result.type, "text/html");
-  assert.match(result.text, /class="anno-layer" style="aspect-ratio:400 \/ 200"/);
+  assert.match(result.text, /^<div class="anno-layer"/);
+  assert.match(result.text, /class="anno-layer" style="position:relative;width:100%;font:12px\/1\.4 system-ui,sans-serif;aspect-ratio:400 \/ 200"/);
+  assert.match(result.text, /aspect-ratio:200 \/ 120/);
+  assert.equal((result.text.match(/class="anno-layer"/g) || []).length, 2);
   assert.match(result.text, /class="anno-region" data-anno-region="rect"/);
-  assert.match(result.text, /\.anno-layer\{position:relative;width:100%;background:transparent/);
-  assert.doesNotMatch(result.text, /anno-background|fixture\.png|<img\b/);
+  assert.match(result.text, /position:absolute;box-sizing:border-box;left:10%;top:20%;width:50%;height:60%;outline:2px solid/);
+  assert.match(result.text, /data-anno-region="circle"[^>]*border-radius:50%/);
+  assert.match(result.text, /class="anno-label" aria-hidden="true" style="position:absolute;inset:0;[^"]*pointer-events:none">Parent &amp; &lt;A&gt;/);
+  assert.doesNotMatch(result.text, /<!doctype|<html\b|<head\b|<body\b|<style\b|anno-background|fixture\.png|<img\b/i);
   assert.doesNotMatch(exportVisual("html-overlay").text, /Container/);
+  assert.match(exportVisual("html").text, /^<!doctype html><html/);
+});
+
+test("HTML overlay fragments retain rotations, tags, roles, and transparent containers", () => {
+  const image = makeImage();
+  image.role = "region";
+  image.root.children = [{ shape: "container", role: "main", label: "Main", tags: ["story"], children: [
+    { ...region, rotation: 30, tags: ["detail"], children: [{ ...region.children[0], role: "presentation" }] },
+  ] }];
+  const html = helpers([image]).exportVisual("html-overlay").text;
+  assert.match(html, /class="anno-layer" role="region" aria-label="https:\/\/example.test\/fixture.png"/);
+  assert.match(html, /data-anno-region="container"[^>]*role="main" aria-label="Main" data-anno-tags="story" style="position:absolute;box-sizing:border-box;inset:0"/);
+  assert.match(html, /data-anno-tags="detail"[^>]*transform:rotate\(30deg\)/);
+  assert.match(html, /role="presentation" style="[^"]*"><span class="anno-label" style="[^"]*">Child<\/span>/);
 });
 
 test("HTML label spans fill their regions without obscuring or intercepting nested regions", () => {
