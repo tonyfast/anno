@@ -34,6 +34,17 @@ const helpers = (layers, style = {}, clipboard = undefined) => {
   return exporters;
 };
 
+test("HTML label text spans its region: every line stretches to the parent's width and the lines to its height", () => {
+  const html = helpers([makeImage()]).exportVisual("html").text;
+  // The Parent region is 50% × 60% of a 400 × 200 layer, so 200 × 120; its Child is 50% × 50% of that, so 100 × 60.
+  assert.match(html, /viewBox="0 0 200 120"/);
+  assert.match(html, /viewBox="0 0 100 60"/);
+  const { lines, size } = exporters.fitLines("a few words in a label", 200, 120);
+  assert.ok(lines.length >= 1 && Math.abs(size * lines.length - 120) < 1e-9);
+  assert.equal(lines.join(" "), "a few words in a label");
+  assert.deepEqual(exporters.fitLines("Supercalifragilistic", 100, 20).lines, ["Supercalifragilistic"]);
+});
+
 test("COCO and CVAT flatten nested geometry in intrinsic image pixels", () => {
   const { exportVision } = helpers([makeImage(), makeContainer()]);
   const result = exportVision("coco");
@@ -56,6 +67,9 @@ test("vision exports reject duplicate filenames and omit distorted image boxes",
   assert.throws(() => helpers([makeImage()], { objectFit: "scale-down" }).exportVision("cvat"), /No annotated images/);
 });
 
+// A plain-text label is drawn as SVG text stretched to fill its region; lines may wrap between words.
+const fitted = (text) => `<svg [^>]*><text [^>]*textLength="[^"]+" lengthAdjust="spacingAndGlyphs"[^>]*>${text.split(" ").join("(?: |</text><text [^>]*>)")}</text></svg>`;
+
 test("HTML exports the nested region roles, labels and heading levels without extra semantic outlines", () => {
   const heading = { shape: "rect", role: "heading", label: "Heading", x: 0, y: 0, w: 1, h: 1, children: [] };
   const image = makeImage();
@@ -63,10 +77,10 @@ test("HTML exports the nested region roles, labels and heading levels without ex
   const { exportVisual } = helpers([image, makeContainer()]);
   const html = exportVisual("html").text;
   assert.match(html, /data-anno-level="1" role="figure" aria-label="Parent &amp; &lt;A&gt;"/);
-  assert.match(html, /<span class="anno-label" aria-hidden="true">Parent &amp; &lt;A&gt;<\/span><div class="anno-region" data-anno-region="circle" data-anno-level="2" role="note" aria-label="Child" tabindex="0"/);
+  assert.match(html, new RegExp(`<span class="anno-label" aria-hidden="true">${fitted("Parent &amp; &lt;A&gt;")}</span><div class="anno-region" data-anno-region="circle" data-anno-level="2" role="note" aria-label="Child" tabindex="0"`));
   assert.match(html, /role="heading" aria-label="Heading" aria-level="2" tabindex="0"/);
-  assert.match(html, /<span class="anno-label" aria-hidden="true">Child<\/span>/);
-  assert.doesNotMatch(html, /<svg|<ul|<section|<h[1-6]/);
+  assert.match(html, new RegExp(`<span class="anno-label" aria-hidden="true">${fitted("Child")}</span>`));
+  assert.doesNotMatch(html, /<ul|<section|<h[1-6]/);
   assert.match(html, /<img class="anno-background"[^>]+alt="" aria-hidden="true">/);
   assert.match(html, /@media \(forced-colors:active\)/);
 });
@@ -92,7 +106,7 @@ test("HTML overlay exports only self-contained layer fragments without artwork",
   assert.match(result.text, /class="anno-region" data-anno-region="rect"/);
   assert.match(result.text, /position:absolute;box-sizing:border-box;left:10%;top:20%;width:50%;height:60%;outline:2px solid/);
   assert.match(result.text, /data-anno-region="circle"[^>]*border-radius:50%/);
-  assert.match(result.text, /class="anno-label" aria-hidden="true" style="position:absolute;inset:0;[^"]*pointer-events:none">Parent &amp; &lt;A&gt;/);
+  assert.match(result.text, new RegExp(`class="anno-label" aria-hidden="true" style="position:absolute;inset:0;[^"]*pointer-events:none">${fitted("Parent &amp; &lt;A&gt;")}`));
   assert.doesNotMatch(result.text, /<!doctype|<html\b|<head\b|<body\b|<style\b|anno-background|fixture\.png|<img\b/i);
   assert.doesNotMatch(exportVisual("html-overlay").text, /Container/);
   assert.match(exportVisual("html").text, /^<!doctype html><html/);
@@ -108,7 +122,7 @@ test("HTML overlay fragments retain rotations, tags, roles, and transparent cont
   assert.match(html, /class="anno-layer" role="region" aria-label="https:\/\/example.test\/fixture.png"/);
   assert.match(html, /data-anno-region="container"[^>]*role="main" aria-label="Main" data-anno-tags="story" style="position:absolute;box-sizing:border-box;inset:0"/);
   assert.match(html, /data-anno-tags="detail"[^>]*transform:rotate\(30deg\)/);
-  assert.match(html, /role="presentation" style="[^"]*"><span class="anno-label" style="[^"]*">Child<\/span>/);
+  assert.match(html, new RegExp(`role="presentation" style="[^"]*"><span class="anno-label" style="[^"]*">${fitted("Child")}</span>`));
 });
 
 test("HTML label spans fill their regions without obscuring or intercepting nested regions", () => {
@@ -145,9 +159,9 @@ test("HTML presentation regions have no conflicting ARIA name or focusability an
   for (const tag of presentationTags) {
     assert.doesNotMatch(tag, /aria-label|tabindex|aria-hidden/);
   }
-  assert.match(html, /role="presentation"[^>]*><span class="anno-label">Parent &amp; &lt;A&gt;<\/span>/);
-  assert.match(html, /role="presentation"[^>]*><span class="anno-label">Leaf &amp; label<\/span>/);
-  assert.match(html, /role="note" aria-label="Nested note" tabindex="0"[^>]*><span class="anno-label" aria-hidden="true">Nested note<\/span>/);
+  assert.match(html, new RegExp(`role="presentation"[^>]*><span class="anno-label">${fitted("Parent &amp; &lt;A&gt;")}</span>`));
+  assert.match(html, new RegExp(`role="presentation"[^>]*><span class="anno-label">${fitted("Leaf &amp; label")}</span>`));
+  assert.match(html, new RegExp(`role="note" aria-label="Nested note" tabindex="0"[^>]*><span class="anno-label" aria-hidden="true">${fitted("Nested note")}</span>`));
 });
 
 test("HTML roles that prohibit accessible names retain their text rather than an aria-label", () => {
@@ -156,7 +170,7 @@ test("HTML roles that prohibit accessible names retain their text rather than an
   image.root = { children: roles.map((role) => ({ ...region, role, label: `${role} text`, children: [] })) };
   const html = helpers([image]).exportVisual("html").text;
   for (const role of roles) {
-    assert.match(html, new RegExp(`role="${role}" tabindex="0"[^>]*><span class="anno-label">${role} text</span>`));
+    assert.match(html, new RegExp(`role="${role}" tabindex="0"[^>]*><span class="anno-label">${fitted(`${role} text`)}</span>`));
   }
 });
 
