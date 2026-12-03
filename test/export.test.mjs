@@ -45,6 +45,16 @@ test("HTML label text spans its region: every line stretches to the parent's wid
   assert.deepEqual(exporters.fitLines("Supercalifragilistic", 100, 20).lines, ["Supercalifragilistic"]);
 });
 
+test("HTML export has a checked label-overlay checkbox that, when cleared, unpositions regions into readable text", () => {
+  const html = helpers([makeImage()]).exportVisual("html").text;
+  assert.match(html, /<body><input type="checkbox" id="anno-overlay" checked><label for="anno-overlay">Label overlay<\/label><div class="anno-layer"/);
+  assert.match(html, /#anno-overlay:not\(:checked\)~\.anno-layer \.anno-region\{position:static;width:auto!important;height:auto!important;transform:none!important/);
+  assert.match(html, /#anno-overlay:not\(:checked\)~\.anno-layer\{aspect-ratio:auto!important/);
+  assert.match(html, /\.anno-label>svg\{display:none\}/);
+  assert.match(html, /\.anno-text\{position:static!important/);
+  assert.doesNotMatch(helpers([makeImage()]).exportVisual("html-overlay").text, /anno-overlay/);
+});
+
 test("COCO and CVAT flatten nested geometry in intrinsic image pixels", () => {
   const { exportVision } = helpers([makeImage(), makeContainer()]);
   const result = exportVision("coco");
@@ -67,8 +77,8 @@ test("vision exports reject duplicate filenames and omit distorted image boxes",
   assert.throws(() => helpers([makeImage()], { objectFit: "scale-down" }).exportVision("cvat"), /No annotated images/);
 });
 
-// A plain-text label is drawn as SVG text stretched to fill its region; lines may wrap between words.
-const fitted = (text) => `<svg role="presentation" [^>]*><text [^>]*textLength="[^"]+" lengthAdjust="spacingAndGlyphs"[^>]*>${text.split(" ").join("(?: |</text><text [^>]*>)")}</text></svg>`;
+// A plain-text label is drawn as SVG text stretched to fill its region, followed by the same text for readers and the unpositioned view.
+const fitted = (text) => `<svg role="presentation" aria-hidden="true" [^>]*><text [^>]*textLength="[^"]+" lengthAdjust="spacingAndGlyphs"[\\s\\S]*?</svg><span class="anno-text" style="[^"]*">${text}</span>`;
 
 test("HTML exports the nested region roles, labels and heading levels without extra semantic outlines", () => {
   const heading = { shape: "rect", role: "heading", label: "Heading", x: 0, y: 0, w: 1, h: 1, children: [] };
