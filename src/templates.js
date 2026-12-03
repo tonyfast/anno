@@ -11,6 +11,14 @@ export const focusCSS =
   "[data-anno-reading] [data-anno-region]:hover>[data-anno-shape]," +
   "[data-anno-reading] [data-anno-region]:focus>[data-anno-shape]," +
   "[data-anno-reading] [data-anno-pinned]>[data-anno-shape]{background:rgba(255,255,255,.22)!important}" +
+  // Label overlay on: every block's label stays visible over its shape, as text without a chip.
+  "[data-anno-reading]:not([data-anno-plain]) [data-anno-fit]:not([data-empty]){display:block!important;opacity:1!important;background:transparent!important;color:#fff!important;text-shadow:0 1px 2px #000,0 0 3px #000}" +
+  // Label overlay off: the layer becomes a plain page of text, with nothing absolutely positioned inside it.
+  "[data-anno-plain]{background:#fff!important;color:#111!important;overflow:auto!important;pointer-events:auto!important;font:16px/1.5 system-ui,sans-serif!important}" +
+  "[data-anno-plain] [data-anno-region]{position:relative!important;inset:auto!important;width:auto!important;height:auto!important;min-height:0!important;max-width:none!important;max-height:none!important;transform:none!important;margin:.25em 0 0 1.25em!important;padding:0!important;pointer-events:auto!important}" +
+  "[data-anno-plain]>[data-anno-region]{margin-left:.5em!important}" +
+  "[data-anno-plain] [data-anno-shape],[data-anno-plain] [data-anno-handle],[data-anno-plain] [data-anno-rotate]{display:none!important}" +
+  "[data-anno-plain] [data-anno-label]:not([data-empty]){position:relative!important;inset:auto!important;transform:none!important;display:block!important;opacity:1!important;width:auto!important;height:auto!important;max-width:none!important;max-height:none!important;overflow:visible!important;padding:0!important;border-radius:0!important;background:none!important;color:inherit!important;text-shadow:none!important;font:inherit!important}" +
   // Forced-colors / high-contrast modes drop box-shadows, so draw outlines instead.
   "@media (forced-colors:active){[data-anno-shape]{box-shadow:none!important;outline:2px solid CanvasText;outline-offset:-2px}}";
 
@@ -236,6 +244,7 @@ export const readerHTML = () => `
       .reader { background:#222; color:#eee; border-radius:8px; font:13px/1.4 system-ui, sans-serif; box-shadow:0 2px 10px #0006; max-width:100% }
       .rbar { display:flex; flex-wrap:wrap; gap:6px 8px; align-items:center; padding:6px 8px }
       .rtitle { color:#aaa; font-weight:600 }
+      .rover { display:inline-flex; align-items:center; gap:4px; cursor:pointer; white-space:nowrap }
       .rstatus { flex:1 1 220px; min-width:0 }
       .reader[data-collapsed] .rbar { padding:3px; gap:0 }
       .reader[data-collapsed] .rbar > :not([data-r="collapse"]), .reader[data-collapsed] [data-import], .reader[data-collapsed] [data-export-fallback], .reader[data-collapsed] .rlist { display:none !important }
@@ -265,6 +274,7 @@ export const readerHTML = () => `
         <button type="button" data-r="collapse" aria-expanded="true" title="Collapse or expand the reading bar">▾ anno</button>
         <span class="rstatus">Hover, tap or Tab to a shape to read its annotation.</span>
         <button type="button" data-r="contents" aria-expanded="false" aria-controls="rlist">☰ Contents</button>
+        <label class="rover" title="Show the labels over the shapes, or clear to read them as plain text"><input type="checkbox" data-r="overlay" checked> Label overlay</label>
         ${exportControls}
         <button type="button" data-r="hide" aria-pressed="false" title="Hide the annotations to use the page underneath">Hide</button>
         <button type="button" data-r="edit" title="Back to the editing tools">✎ Edit</button>

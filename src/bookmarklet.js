@@ -37,6 +37,10 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
   let reading =
     window.__anno_mode__ === "read" || scriptMode === "read" || document.documentElement.getAttribute("data-anno-mode") === "read";
   let pinned = null;
+  // Reading mode shows the labels over their shapes; cleared, it reads them as plain text.
+  const OVERLAY_KEY = "anno:reader-overlay";
+  let overlay = true;
+  try { overlay = localStorage.getItem(OVERLAY_KEY) !== "0"; } catch {}
   let destroyed = false;
 
   // Visible keyboard focus for regions (they sit in the page, outside the toolbar's shadow root).
@@ -284,7 +288,7 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
         if (reading) {
           if (textLeaf) css(label, { opacity: "0" });
           else {
-            label.setAttribute("aria-hidden", "true");
+            if (overlay) label.setAttribute("aria-hidden", "true");
             css(label, { display: "none" });
           }
         }
@@ -304,7 +308,7 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
     // Size each reading-mode label to the largest step of clamp(1em, fit, 6em) that still fits its block.
     // Hidden labels are measured while invisible, then restored.
     const fitLabels = () => {
-      if (!reading) return;
+      if (!reading || !overlay) return;
       layer.querySelectorAll("[data-anno-fit]:not([data-empty])").forEach((label) => {
         const { display, visibility } = label.style;
         css(label, { display: "block", visibility: "hidden" });
@@ -1895,6 +1899,7 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
   const rcontents = rshadow.querySelector('[data-r="contents"]');
   const rpanel = rshadow.querySelector(".reader");
   const rcollapse = rshadow.querySelector('[data-r="collapse"]');
+  rshadow.querySelector('[data-r="overlay"]').checked = overlay;
   const COLLAPSE_KEY = "anno:reader-collapsed";
   const setCollapsed = (on, save) => {
     rpanel.toggleAttribute("data-collapsed", on);
@@ -2005,6 +2010,13 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
     else if (b.dataset.r === "edit") setReading(false);
     else if (b.dataset.r === "close") destroy();
   });
+  rshadow.addEventListener("change", (e) => {
+    if (e.target.dataset?.r !== "overlay") return;
+    overlay = e.target.checked;
+    try { localStorage.setItem(OVERLAY_KEY, overlay ? "1" : "0"); } catch {}
+    applyMode();
+    layers.forEach((l) => l.render());
+  });
   rshadow.addEventListener("keydown", (e) => {
     e.stopPropagation();
     if (e.key === "Escape" && !rlist.hidden) {
@@ -2027,6 +2039,7 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
     layers.forEach((l) => {
       css(l.layer, { pointerEvents: reading ? "none" : "auto", touchAction: reading ? "auto" : "none" });
       l.layer.toggleAttribute("data-anno-reading", reading);
+      l.layer.toggleAttribute("data-anno-plain", reading && !overlay);
       l.applyRole();
     });
     if (reading) {
