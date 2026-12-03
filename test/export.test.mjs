@@ -48,10 +48,11 @@ test("HTML label text spans its region: every line stretches to the parent's wid
 test("HTML export has a checked label-overlay checkbox that, when cleared, unpositions regions into readable text", () => {
   const html = helpers([makeImage()]).exportVisual("html").text;
   assert.match(html, /<\/div><input type="checkbox" id="anno-overlay" checked><label for="anno-overlay">Label overlay<\/label><\/body>/);
-  assert.match(html, /body:has\(#anno-overlay:not\(:checked\)\) \.anno-layer \.anno-region\{position:static;display:block;inset:auto!important;width:auto!important;height:auto!important;[^}]*transform:none!important/);
-  assert.match(html, /:checked\)\) \.anno-layer\{aspect-ratio:auto!important/);
-  assert.match(html, /\.anno-label>svg\{display:none\}/);
-  assert.match(html, /\.anno-text\{position:static!important/);
+  assert.match(html, /body:has\(#anno-overlay:not\(:checked\)\) \.anno-layer \.anno-region\{position:relative!important;display:block;inset:auto!important;width:auto!important;height:auto!important;[^}]*transform:none!important/);
+  assert.match(html, /\.anno-label>svg\{display:none!important\}/);
+  assert.match(html, /\.anno-text\{position:relative!important;display:block!important/);
+  assert.doesNotMatch(html.match(/body:has\(.*?(?=@media)/)[0], /position:(?:absolute|static)/);
+  assert.match(html, /:checked\)\) \.anno-layer\{position:relative;aspect-ratio:auto!important/);
   assert.doesNotMatch(helpers([makeImage()]).exportVisual("html-overlay").text, /anno-overlay/);
 });
 

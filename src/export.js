@@ -174,16 +174,16 @@ const GLYPH_WIDTH = 0.55;
 // The plain text sits beside the stretched SVG for assistive tech and the unpositioned view; it is hidden visually while the overlay is on.
 const VISUALLY_HIDDEN = "position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap";
 
-// With "Label overlay" unchecked the text is plain: no positioning or sizing, just nested blocks flowing normally.
+// With "Label overlay" unchecked the text is plain: nothing is absolutely positioned or sized, and nested blocks flow normally.
 const PLAIN = "body:has(#anno-overlay:not(:checked)) .anno-layer";
 const PLAIN_CSS = [
-  `${PLAIN}{aspect-ratio:auto!important;background:none;font:16px/1.5 system-ui,sans-serif}`,
-  `${PLAIN} .anno-background,${PLAIN} .anno-label>svg{display:none}`,
-  `${PLAIN} .anno-region{position:static;display:block;inset:auto!important;width:auto!important;height:auto!important;min-height:0;transform:none!important;margin:.25em 0 0 1.25em}`,
+  `${PLAIN}{position:relative;aspect-ratio:auto!important;background:none;font:16px/1.5 system-ui,sans-serif}`,
+  `${PLAIN} .anno-background,${PLAIN} .anno-label>svg{display:none!important}`,
+  `${PLAIN} .anno-region{position:relative!important;display:block;inset:auto!important;width:auto!important;height:auto!important;min-height:0;transform:none!important;margin:.25em 0 0 1.25em}`,
   `${PLAIN} .anno-container{margin-left:0}`,
   `${PLAIN} .anno-region::before{display:none}`,
-  `${PLAIN} .anno-label{position:static;display:block;color:inherit;text-shadow:none;overflow:visible;pointer-events:auto}`,
-  `${PLAIN} .anno-text{position:static!important;width:auto!important;height:auto!important;overflow:visible!important;clip:auto!important;white-space:pre-wrap!important}`,
+  `${PLAIN} .anno-label{position:relative!important;inset:auto!important;display:block;color:inherit;text-shadow:none;overflow:visible;pointer-events:auto}`,
+  `${PLAIN} .anno-text{position:relative!important;display:block!important;inset:auto!important;width:auto!important;height:auto!important;overflow:visible!important;clip:auto!important;white-space:pre-wrap!important}`,
 ].join("");
 
 // Break text into lines for a w×h box, choosing the line count whose lines come closest to the box's width.
