@@ -47,7 +47,7 @@ test("HTML label text spans its region: every line stretches to the parent's wid
 
 test("HTML export has a checked label-overlay checkbox that, when cleared, unpositions regions into readable text", () => {
   const html = helpers([makeImage()]).exportVisual("html").text;
-  assert.match(html, /<\/div><input type="checkbox" id="anno-overlay" checked><label for="anno-overlay">Label overlay<\/label><\/body>/);
+  assert.match(html, /<\/div><input type="checkbox" id="anno-overlay" checked><label for="anno-overlay">Label overlay<\/label><script>[^<]*\.anno-label\[aria-hidden\][^<]*removeAttribute\("aria-hidden"\)[^<]*<\/script><\/body>/);
   assert.match(html, /body:has\(#anno-overlay:not\(:checked\)\) \.anno-layer \.anno-region\{position:relative!important;display:block;inset:auto!important;width:auto!important;height:auto!important;[^}]*transform:none!important/);
   assert.match(html, /\.anno-label>svg\{display:none!important\}/);
   assert.match(html, /\.anno-text\{position:relative!important;display:block!important/);

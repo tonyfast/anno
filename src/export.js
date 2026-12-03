@@ -174,6 +174,9 @@ const GLYPH_WIDTH = 0.55;
 // The plain text sits beside the stretched SVG for assistive tech and the unpositioned view; it is hidden visually while the overlay is on.
 const VISUALLY_HIDDEN = "position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap";
 
+// Labels that are aria-hidden while the overlay is on (their region already carries the name) are exposed when it is off.
+const OVERLAY_SCRIPT = `(function(){var c=document.getElementById("anno-overlay"),l=document.querySelectorAll(".anno-label[aria-hidden]");c.addEventListener("change",function(){l.forEach(function(e){c.checked?e.setAttribute("aria-hidden","true"):e.removeAttribute("aria-hidden")})})})()`;
+
 // With "Label overlay" unchecked the text is plain: nothing is absolutely positioned or sized, and nested blocks flow normally.
 const PLAIN = "body:has(#anno-overlay:not(:checked)) .anno-layer";
 const PLAIN_CSS = [
@@ -260,7 +263,7 @@ export const exportVisual = (format) => {
     return `<div class="anno-layer"${layerRole} style="${layerStyle}aspect-ratio:${number(width)} / ${number(height)}">${background}${regionHTML(layer.root.children, 0, width, height)}</div>`;
   }).join("");
   if (overlayOnly) return { text: content, filename: "anno-overlay.html", type: "text/html" };
-  const text = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeMarkup(document.title || "Annotations")}</title><style>body{margin:1rem;font:12px/1.4 system-ui,sans-serif}.anno-layer{position:relative;width:100%;background:#eee;margin-bottom:1rem}.anno-background{position:absolute;width:100%;height:100%;inset:0}.anno-region{position:absolute;box-sizing:border-box}.anno-region::before{content:"";position:absolute;inset:0;box-shadow:inset 0 0 0 2px var(--color);border-radius:var(--radius);pointer-events:none}.anno-container::before{display:none}.anno-label{position:absolute;inset:0;box-sizing:border-box;overflow:hidden;overflow-wrap:anywhere;white-space:pre-wrap;color:#fff;text-shadow:0 1px 2px #000,0 0 3px #000;pointer-events:none}${PLAIN_CSS}@media (forced-colors:active){.anno-region::before{box-shadow:none;outline:2px solid CanvasText;outline-offset:-2px}}</style></head><body>${content}<input type="checkbox" id="anno-overlay" checked><label for="anno-overlay">Label overlay</label></body></html>`;
+  const text = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeMarkup(document.title || "Annotations")}</title><style>body{margin:1rem;font:12px/1.4 system-ui,sans-serif}.anno-layer{position:relative;width:100%;background:#eee;margin-bottom:1rem}.anno-background{position:absolute;width:100%;height:100%;inset:0}.anno-region{position:absolute;box-sizing:border-box}.anno-region::before{content:"";position:absolute;inset:0;box-shadow:inset 0 0 0 2px var(--color);border-radius:var(--radius);pointer-events:none}.anno-container::before{display:none}.anno-label{position:absolute;inset:0;box-sizing:border-box;overflow:hidden;overflow-wrap:anywhere;white-space:pre-wrap;color:#fff;text-shadow:0 1px 2px #000,0 0 3px #000;pointer-events:none}${PLAIN_CSS}@media (forced-colors:active){.anno-region::before{box-shadow:none;outline:2px solid CanvasText;outline-offset:-2px}}</style></head><body>${content}<input type="checkbox" id="anno-overlay" checked><label for="anno-overlay">Label overlay</label><script>${OVERLAY_SCRIPT}</script></body></html>`;
   return { text, filename: "anno.html", type: "text/html" };
 };
 
