@@ -68,7 +68,7 @@ test("vision exports reject duplicate filenames and omit distorted image boxes",
 });
 
 // A plain-text label is drawn as SVG text stretched to fill its region; lines may wrap between words.
-const fitted = (text) => `<svg [^>]*><text [^>]*textLength="[^"]+" lengthAdjust="spacingAndGlyphs"[^>]*>${text.split(" ").join("(?: |</text><text [^>]*>)")}</text></svg>`;
+const fitted = (text) => `<svg role="presentation" [^>]*><text [^>]*textLength="[^"]+" lengthAdjust="spacingAndGlyphs"[^>]*>${text.split(" ").join("(?: |</text><text [^>]*>)")}</text></svg>`;
 
 test("HTML exports the nested region roles, labels and heading levels without extra semantic outlines", () => {
   const heading = { shape: "rect", role: "heading", label: "Heading", x: 0, y: 0, w: 1, h: 1, children: [] };

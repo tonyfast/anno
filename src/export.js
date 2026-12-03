@@ -205,7 +205,7 @@ const fitLabelSVG = (text, w, h) => {
   const { lines, size } = fitLines(text, w, h);
   const rows = lines.map((line, i) =>
     `<text x="0" y="${number((i + 0.5) * size)}" textLength="${number(w)}" lengthAdjust="spacingAndGlyphs" dominant-baseline="central" font-family="system-ui,sans-serif" font-size="${number(size)}" fill="#fff" stroke="#000" stroke-width="${number(size * 0.06)}" paint-order="stroke">${escapeMarkup(line)}</text>`).join("");
-  return `<svg width="100%" height="100%" viewBox="0 0 ${number(w)} ${number(h)}" preserveAspectRatio="none" style="position:absolute;inset:0;display:block" xmlns="http://www.w3.org/2000/svg">${rows}</svg>`;
+  return `<svg role="presentation" width="100%" height="100%" viewBox="0 0 ${number(w)} ${number(h)}" preserveAspectRatio="none" style="position:absolute;inset:0;display:block" xmlns="http://www.w3.org/2000/svg">${rows}</svg>`;
 };
 
 export const exportVisual = (format) => {
