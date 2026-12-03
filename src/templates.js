@@ -4,13 +4,11 @@ import { roleOptions } from "./roles.js";
 export const focusCSS =
   "[data-anno-region]:focus{outline:none}" +
   "[data-anno-region]:focus-visible{outline:3px solid #fff;outline-offset:-3px;box-shadow:0 0 0 2px #000}" +
-  // Reading mode: labels appear on hover, keyboard focus or tap (pin); the shape is lightly highlighted.
+  // Reading mode: labels appear on hover, keyboard focus or tap (pin); shapes never tint what is underneath.
   "[data-anno-reading] [data-anno-region]:hover>[data-anno-label]:not([data-empty])," +
   "[data-anno-reading] [data-anno-region]:focus-within>[data-anno-label]:not([data-empty])," +
   "[data-anno-reading] [data-anno-pinned]>[data-anno-label]:not([data-empty]){display:block!important;opacity:1!important}" +
-  "[data-anno-reading] [data-anno-region]:hover>[data-anno-shape]," +
-  "[data-anno-reading] [data-anno-region]:focus>[data-anno-shape]," +
-  "[data-anno-reading] [data-anno-pinned]>[data-anno-shape]{background:rgba(255,255,255,.22)!important}" +
+  "[data-anno-reading] [data-anno-shape]{background:transparent!important}" +
   // Label overlay on: every block's label stays visible over its shape, as text without a chip.
   "[data-anno-reading]:not([data-anno-plain]) [data-anno-fit]:not([data-empty]){display:block!important;opacity:1!important;background:transparent!important;color:#fff!important;text-shadow:0 1px 2px #000,0 0 3px #000}" +
   // Label overlay off: the layer becomes a plain page of text, with nothing absolutely positioned inside it.
