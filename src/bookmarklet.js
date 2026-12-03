@@ -1,7 +1,7 @@
 // anno: a semantic annotation layer over images, comics, and visualizations.
 // Selected elements get an overlay layer. Nested
 // rectangular and elliptical regions are drawn on the layer and labelled.
-import { MIN_PX, MAX_LEVEL, NEW_REGION_ROLE, editingFontSize, COLORS, depthColor } from "./constants.js";
+import { MIN_PX, MAX_LEVEL, NEW_REGION_ROLE, READ_FONT, editingFontSize, fitFontSize, COLORS, depthColor } from "./constants.js";
 import { css, el, markCurrent, pct, describeEl } from "./dom.js";
 import { ROLE_GROUPS, ROLES, fillRoleSelect, roleOptions } from "./roles.js";
 import {
@@ -271,8 +271,11 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
             pointerEvents: "none",
             display: content.text ? "block" : "none",
             ...(reading ? { maxHeight: "100%", overflow: "hidden" } : {}),
+            // Reading mode: a block's label fills the block, and its text is sized to fit (see fitLabels).
+            ...(reading && !container ? { width: "100%", height: "100%" } : {}),
           },
         );
+        if (reading && !container) label.setAttribute("data-anno-fit", "");
         if (content.html === null) label.textContent = content.text;
         else label.innerHTML = content.html;
         if (!content.text) label.setAttribute("data-empty", "");
@@ -293,9 +296,29 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
         region.children.forEach((c) => walk(c, node, depth + 1));
       };
       root.children.forEach((r) => walk(r, layer, 0));
+      fitLabels();
       onChange();
     };
     state.render = render;
+
+    // Size each reading-mode label to the largest step of clamp(1em, fit, 6em) that still fits its block.
+    // Hidden labels are measured while invisible, then restored.
+    const fitLabels = () => {
+      if (!reading) return;
+      layer.querySelectorAll("[data-anno-fit]:not([data-empty])").forEach((label) => {
+        const { display, visibility } = label.style;
+        css(label, { display: "block", visibility: "hidden" });
+        const fits = (em) => {
+          label.style.fontSize = `${em * READ_FONT.base}px`;
+          return label.scrollHeight <= label.clientHeight && label.scrollWidth <= label.clientWidth;
+        };
+        label.style.fontSize = `${fitFontSize(fits) * READ_FONT.base}px`;
+        css(label, { display, visibility });
+      });
+    };
+    state.fitLabels = fitLabels;
+    state.fitObserver = new ResizeObserver(fitLabels);
+    state.fitObserver.observe(layer);
 
     const persist = img.getAttribute("data-anno-persist") !== "false";
     state.save = () => {
@@ -1844,6 +1867,7 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
     layers.forEach((l) => {
       l.observer.disconnect();
       l.svgObserver?.disconnect();
+      l.fitObserver.disconnect();
       l.layer.remove();
       if (l.restorePosition) l.restorePosition.style.position = "";
     });
@@ -2181,6 +2205,7 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
     l.observer.disconnect();
     l.svgObserver?.disconnect();
     l.shapeObserver?.disconnect();
+    l.fitObserver.disconnect();
     l.layer.remove();
     if (l.restorePosition) l.restorePosition.style.position = "";
     layers.splice(layers.indexOf(l), 1);
