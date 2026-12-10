@@ -1,5 +1,6 @@
 import { layers } from "./state.js";
-import { cleanTags, strip, rotationOf, placeRegion, cornersOf, apply, IDENTITY } from "./model.js";
+import { cleanTags, strip, rotationOf, placeRegion, cornersOf, apply, IDENTITY, wedgePoints, wedgePath, wedgeClip } from "./model.js";
+import polygonClipping from "polygon-clipping";
 import { selectorsFor } from "./targets.js";
 import { depthColor } from "./constants.js";
 import { el } from "./dom.js";
@@ -25,18 +26,24 @@ export const imageURL = (layer) => layer.tag === "img" ? layer.img.currentSrc ||
 
 // Walk in image coordinates, retaining the original nesting for presentation exports.
 // Boxes are flat (unrotated); `m` carries them to where rotation puts them, and `pure` means no ancestor is turned.
-export const walkBoxes = (regions, parent, visit, parentId = null) => {
+export const walkBoxes = (regions, parent, visit, parentId = null, clips = []) => {
   regions.forEach((region) => {
     const box = placeRegion(region, { m: IDENTITY, ...parent });
     box.pure = (parent.m || IDENTITY) === IDENTITY;
-    const id = region.shape === "container" ? parentId : visit(region, box, parentId);
-    walkBoxes(region.children, box, visit, id);
+    const id = region.shape === "container" ? parentId : visit(region, box, parentId, clips);
+    const nextClips = region.shape === "wedge" ? [...clips, wedgePolygon(region, box)] : clips;
+    walkBoxes(region.children, box, visit, id, nextClips);
   });
 };
 
 export const polygonFor = (box) => Array.from({ length: 64 }, (_, i) => {
   const angle = 2 * Math.PI * i / 64;
   const p = apply(box.m || IDENTITY, box.x + box.w * (1 + Math.cos(angle)) / 2, box.y + box.h * (1 + Math.sin(angle)) / 2);
+  return [number(p.x), number(p.y)];
+});
+
+export const wedgePolygon = (region, box) => wedgePoints(region).map(([u, v]) => {
+  const p = apply(box.m || IDENTITY, box.x + box.w * u, box.y + box.h * v);
   return [number(p.x), number(p.y)];
 });
 
@@ -86,19 +93,32 @@ export const exportVision = (format) => {
   };
   images.forEach((image, index) => {
     image.annotations = [];
-    walkBoxes(image.layer.root.children, { x: 0, y: 0, w: image.width, h: image.height }, (region, box) => {
+    walkBoxes(image.layer.root.children, { x: 0, y: 0, w: image.width, h: image.height }, (region, box, parentId, clips) => {
       const label = labelContent(region).text;
-      const points = region.shape === "circle" ? polygonFor(box) : cornersOf(box).map((p) => [number(p.x), number(p.y)]);
-      const xs = points.map((p) => p[0]), ys = points.map((p) => p[1]);
+      const points = region.shape === "circle" ? polygonFor(box) : region.shape === "wedge" ? wedgePolygon(region, box) : cornersOf(box).map((p) => [number(p.x), number(p.y)]);
+      let polygons = [[points]];
+      for (const clip of clips) {
+        polygons = polygonClipping.intersection(polygons, [[clip]]);
+        if (!polygons.length) throw new Error(`Cannot export "${label || region.shape}": it is entirely outside its wedge parent's visible area.`);
+      }
+      if (polygons.some((polygon) => polygon.length !== 1)) {
+        throw new Error(`Cannot export "${label || region.shape}": clipping produces a hole that ${format.toUpperCase()} polygons cannot represent.`);
+      }
+      if (format === "cvat" && polygons.length > 1) {
+        throw new Error(`Cannot export "${label || region.shape}": clipping produces disconnected parts that a CVAT polygon cannot represent as one region.`);
+      }
+      const rings = polygons.map(([ring]) => ring.length > 1 && ring[0][0] === ring[ring.length - 1][0] && ring[0][1] === ring[ring.length - 1][1] ? ring.slice(0, -1) : ring);
+      const allPoints = rings.flat();
+      const xs = allPoints.map((p) => p[0]), ys = allPoints.map((p) => p[1]);
       const left = Math.min(...xs), top = Math.min(...ys);
       // CVAT boxes carry their own rotation; a turned ancestor (or a circle) becomes a polygon instead.
-      const cvatBox = region.shape === "rect" && box.pure;
+      const cvatBox = region.shape === "rect" && box.pure && !clips.length;
       const annotation = { id: annotations.length + 1, image_id: index + 1, category_id: category(label),
         bbox: [left, top, Math.max(...xs) - left, Math.max(...ys) - top].map(number),
-        area: number(Math.abs(points.reduce((sum, p, i) => {
-          const next = points[(i + 1) % points.length];
+        area: number(rings.reduce((area, ring) => area + Math.abs(ring.reduce((sum, p, i) => {
+          const next = ring[(i + 1) % ring.length];
           return sum + (p[0] - left) * (next[1] - top) - (next[0] - left) * (p[1] - top);
-        }, 0)) / 2), segmentation: [points.flat()], iscrowd: 0, points, label: label || "(unlabeled)", tags: cleanTags(region.tags),
+        }, 0)) / 2, 0)), segmentation: rings.map((ring) => ring.flat().map(number)), iscrowd: 0, points: rings[0], label: label || "(unlabeled)", tags: cleanTags(region.tags),
         cvatBox, flat: [box.x, box.y, box.w, box.h].map(number), rotation: rotationOf(region) };
       annotations.push(annotation);
       image.annotations.push(annotation);
@@ -147,7 +167,9 @@ export const svgFor = (visuals) => {
       return `<g role="${esc(r.role || "group")}"${tags.length ? ` data-anno-tags="${esc(tags.join(","))}"` : ""}${label ? ` aria-label="${esc(label)}"` : ""}>${label ? `<title>${esc(label)}</title>` : ""}${regionSVG(r.children, parent, depth + 1)}</g>`;
     }
     const color = depthColor(depth), id = `clip-${++clipId}`;
-    const shape = r.shape === "circle"
+    const shape = r.shape === "wedge"
+      ? `<path d="${wedgePath(r, box.x, box.y, box.w, box.h)}"/>`
+      : r.shape === "circle"
       ? `<ellipse cx="${number(box.x + box.w / 2)}" cy="${number(box.y + box.h / 2)}" rx="${number(box.w / 2)}" ry="${number(box.h / 2)}"/>`
       : `<rect x="${number(box.x)}" y="${number(box.y)}" width="${number(box.w)}" height="${number(box.h)}"/>`;
     const tags = cleanTags(r.tags);
@@ -155,7 +177,9 @@ export const svgFor = (visuals) => {
       `<g fill="none" stroke="${color}" stroke-width="2">${shape}</g>` +
       `<clipPath id="${id}"><rect x="${number(box.x)}" y="${number(box.y)}" width="${number(box.w)}" height="${number(box.h)}"/></clipPath>` +
       (label ? `<text x="${number(box.x + 3)}" y="${number(box.y + 13)}" clip-path="url(#${id})" fill="${color}" font-family="sans-serif" font-size="12">${esc(label)}</text>` : "") +
-      regionSVG(r.children, box, depth + 1) + "</g>";
+      (r.shape === "wedge"
+        ? `<clipPath id="${id}-sector"><path d="${wedgePath(r, box.x, box.y, box.w, box.h)}"/></clipPath><g clip-path="url(#${id}-sector)">${regionSVG(r.children, box, depth + 1)}</g>`
+        : regionSVG(r.children, box, depth + 1)) + "</g>";
   }).join("");
   const content = visuals.map(({ layer, width: w, height: h }) => {
     const y = offset;
@@ -182,7 +206,8 @@ const PLAIN = "body:has(#anno-overlay:not(:checked)) .anno-layer";
 const PLAIN_CSS = [
   `${PLAIN}{position:relative;aspect-ratio:auto!important;background:none;font:16px/1.5 system-ui,sans-serif}`,
   `${PLAIN} .anno-background,${PLAIN} .anno-label>svg{display:none!important}`,
-  `${PLAIN} .anno-region{position:relative!important;display:block;inset:auto!important;width:auto!important;height:auto!important;min-height:0;transform:none!important;margin:.25em 0 0 1.25em}`,
+  `${PLAIN} .anno-wedge-outline{display:none!important}`,
+  `${PLAIN} .anno-region{position:relative!important;display:block;inset:auto!important;width:auto!important;height:auto!important;min-height:0;transform:none!important;clip-path:none!important;margin:.25em 0 0 1.25em}`,
   `${PLAIN} .anno-container{margin-left:0}`,
   `${PLAIN} .anno-region::before{display:none}`,
   `${PLAIN} .anno-label{position:relative!important;inset:auto!important;display:block;color:inherit;text-shadow:none;overflow:visible;pointer-events:auto}`,
@@ -243,17 +268,18 @@ export const exportVisual = (format) => {
     const tags = cleanTags(r.tags);
     const tagAttr = tags.length ? ` data-anno-tags="${escapeMarkup(tags.join(","))}"` : "";
     const position = overlayOnly ? "position:absolute;box-sizing:border-box;" : "";
-    const shapeStyle = overlayOnly
+    const shapeStyle = r.shape === "wedge" ? "" : overlayOnly
       ? `outline:2px solid ${depthColor(depth)};outline-offset:-2px;border-radius:${r.shape === "circle" ? "50%" : "2px"}`
       : `--color:${depthColor(depth)};--radius:${r.shape === "circle" ? "50%" : "2px"}`;
-    const style = `${position}left:${r.x * 100}%;top:${r.y * 100}%;width:${r.w * 100}%;height:${r.h * 100}%;${rotationOf(r) ? `transform:rotate(${rotationOf(r)}deg);` : ""}${shapeStyle}`;
+    const style = `${position}left:${r.x * 100}%;top:${r.y * 100}%;width:${r.w * 100}%;height:${r.h * 100}%;${rotationOf(r) ? `transform:rotate(${rotationOf(r)}deg);` : ""}${r.shape === "wedge" ? `clip-path:${wedgeClip(r)};` : ""}${shapeStyle}`;
     const labelStyle = overlayOnly ? ' style="position:absolute;inset:0;box-sizing:border-box;overflow:hidden;overflow-wrap:anywhere;white-space:pre-wrap;color:#fff;text-shadow:0 1px 2px #000,0 0 3px #000;pointer-events:none"' : "";
     const label = content.text ? `<span class="anno-label"${named ? ' aria-hidden="true"' : ""}${labelStyle}>${content.html === null ? `${fitLabelSVG(content.text, r.w * pw, r.h * ph)}<span class="anno-text" style="${VISUALLY_HIDDEN}">${escapeMarkup(content.text)}</span>` : content.html}</span>` : "";
     if (r.shape === "container") {
       const label = content.text && named ? ` aria-label="${escapeMarkup(content.text)}"` : "";
       return `<div class="anno-region anno-container" data-anno-region="container" data-anno-level="${depth + 1}" role="${escapeMarkup(role)}"${label}${tagAttr} style="${position}inset:0">${regionHTML(r.children, depth + 1, pw, ph)}</div>`;
     }
-    return `<div class="anno-region" data-anno-region="${escapeMarkup(r.shape)}" data-anno-level="${depth + 1}" role="${escapeMarkup(role)}"${name}${level}${tagAttr}${focus} style="${style}">${label}${regionHTML(r.children, depth + 1, r.w * pw, r.h * ph)}</div>`;
+    const wedgeOutline = r.shape === "wedge" ? `<svg class="anno-wedge-outline" aria-hidden="true" viewBox="0 0 1 1" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none"><path d="${wedgePath(r)}" fill="none" stroke="${depthColor(depth)}" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>` : "";
+    return `<div class="anno-region" data-anno-region="${escapeMarkup(r.shape)}" data-anno-level="${depth + 1}" role="${escapeMarkup(role)}"${name}${level}${tagAttr}${focus} style="${style}">${wedgeOutline}${label}${regionHTML(r.children, depth + 1, r.w * pw, r.h * ph)}</div>`;
   }).join("");
   const content = visuals.map(({ layer, width, height }) => {
     const url = imageURL(layer);
@@ -263,7 +289,7 @@ export const exportVisual = (format) => {
     return `<div class="anno-layer"${layerRole} style="${layerStyle}aspect-ratio:${number(width)} / ${number(height)}">${background}${regionHTML(layer.root.children, 0, width, height)}</div>`;
   }).join("");
   if (overlayOnly) return { text: content, filename: "anno-overlay.html", type: "text/html" };
-  const text = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeMarkup(document.title || "Annotations")}</title><style>body{margin:1rem;font:12px/1.4 system-ui,sans-serif}.anno-layer{position:relative;width:100%;background:#eee;margin-bottom:1rem}.anno-background{position:absolute;width:100%;height:100%;inset:0}.anno-region{position:absolute;box-sizing:border-box}.anno-region::before{content:"";position:absolute;inset:0;box-shadow:inset 0 0 0 2px var(--color);border-radius:var(--radius);pointer-events:none}.anno-container::before{display:none}.anno-label{position:absolute;inset:0;box-sizing:border-box;overflow:hidden;overflow-wrap:anywhere;white-space:pre-wrap;color:#fff;text-shadow:0 1px 2px #000,0 0 3px #000;pointer-events:none}${PLAIN_CSS}@media (forced-colors:active){.anno-region::before{box-shadow:none;outline:2px solid CanvasText;outline-offset:-2px}}</style></head><body>${content}<input type="checkbox" id="anno-overlay" checked><label for="anno-overlay">Label overlay</label><script>${OVERLAY_SCRIPT}</script></body></html>`;
+  const text = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeMarkup(document.title || "Annotations")}</title><style>body{margin:1rem;font:12px/1.4 system-ui,sans-serif}.anno-layer{position:relative;width:100%;background:#eee;margin-bottom:1rem}.anno-background{position:absolute;width:100%;height:100%;inset:0}.anno-region{position:absolute;box-sizing:border-box}.anno-region::before{content:"";position:absolute;inset:0;box-shadow:inset 0 0 0 2px var(--color);border-radius:var(--radius);pointer-events:none}.anno-container::before,.anno-region[data-anno-region="wedge"]::before{display:none}.anno-label{position:absolute;inset:0;box-sizing:border-box;overflow:hidden;overflow-wrap:anywhere;white-space:pre-wrap;color:#fff;text-shadow:0 1px 2px #000,0 0 3px #000;pointer-events:none}${PLAIN_CSS}@media (forced-colors:active){.anno-region::before{box-shadow:none;outline:2px solid CanvasText;outline-offset:-2px}}</style></head><body>${content}<input type="checkbox" id="anno-overlay" checked><label for="anno-overlay">Label overlay</label><script>${OVERLAY_SCRIPT}</script></body></html>`;
   return { text, filename: "anno.html", type: "text/html" };
 };
 

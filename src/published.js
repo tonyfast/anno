@@ -1,6 +1,9 @@
+import { validWedge } from "./model.js";
+
 export const validateAnnoData = (data) => {
   const validRegions = (regions) => Array.isArray(regions) && regions.every((region) =>
     region && typeof region === "object" && !Array.isArray(region) &&
+    (region.shape !== "wedge" || validWedge(region)) &&
     (region.children === undefined || validRegions(region.children)));
   if (!data || typeof data !== "object" || Array.isArray(data) || !Array.isArray(data.images) ||
       !data.images.every((entry) => entry && typeof entry.src === "string" && validRegions(entry.regions) &&

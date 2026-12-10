@@ -13,7 +13,8 @@ export const focusCSS =
   "[data-anno-reading]:not([data-anno-plain]) [data-anno-fit]:not([data-empty]){display:block!important;opacity:1!important;background:transparent!important;color:#fff!important;text-shadow:0 1px 2px #000,0 0 3px #000}" +
   // Label overlay off: the layer becomes a plain page of text, with nothing absolutely positioned inside it.
   "[data-anno-plain]{background:#fff!important;color:#111!important;overflow:auto!important;pointer-events:auto!important;font:16px/1.5 system-ui,sans-serif!important}" +
-  "[data-anno-plain] [data-anno-region]{position:relative!important;inset:auto!important;width:auto!important;height:auto!important;min-height:0!important;max-width:none!important;max-height:none!important;transform:none!important;margin:.25em 0 0 1.25em!important;padding:0!important;pointer-events:auto!important}" +
+  "[data-anno-plain] [data-anno-region]{position:relative!important;inset:auto!important;width:auto!important;height:auto!important;min-height:0!important;max-width:none!important;max-height:none!important;transform:none!important;clip-path:none!important;margin:.25em 0 0 1.25em!important;padding:0!important;pointer-events:auto!important}" +
+  "[data-anno-plain] [data-anno-children]{position:relative!important;inset:auto!important;clip-path:none!important}" +
   "[data-anno-plain]>[data-anno-region]{margin-left:.5em!important}" +
   "[data-anno-plain] [data-anno-shape],[data-anno-plain] [data-anno-handle],[data-anno-plain] [data-anno-rotate]{display:none!important}" +
   "[data-anno-plain] [data-anno-label]:not([data-empty]){position:relative!important;inset:auto!important;transform:none!important;display:block!important;opacity:1!important;width:auto!important;height:auto!important;max-width:none!important;max-height:none!important;overflow:visible!important;padding:0!important;border-radius:0!important;background:none!important;color:inherit!important;text-shadow:none!important;font:inherit!important}" +
@@ -170,6 +171,14 @@ export const toolbarHTML = () => `
       <span class="grip" role="button" tabindex="0" aria-label="Move anno toolbar. Drag, or use arrow keys (Shift for larger steps)." title="Drag to move (or arrow keys)">⠿ anno</span>
       <button data-tool="rect" aria-pressed="true" title="Draw rectangles">▭ Rect</button>
       <button data-tool="circle" aria-pressed="false" title="Draw circles / ellipses">◯ Circle</button>
+      <button data-tool="wedge" aria-pressed="false" title="Draw a pie wedge">◔ Wedge</button>
+      <label data-wedge-parent-control hidden>Wedge parent
+        <select data-wedge-parent aria-label="Wedge drawing parent">
+          <option value="root">Target root</option>
+          <option value="selected">Selected region</option>
+        </select>
+      </label>
+      <span data-wedge-status role="status" aria-live="polite"></span>
       <button data-act="container" title="Add a container: a box-less region that groups others, such as a main, a feed or a list (top level; use ▣ on an outline item to nest one)">▣ Container</button>
       <button data-act="pick" aria-pressed="false" title="Attach the overlay to any element: hover and click (Up/Down = parent/child, Esc cancels)">⌖ Pick</button>
       <button data-act="undo" title="Undo (Ctrl/Cmd+Z)" aria-label="Undo" disabled>↶</button>
@@ -195,7 +204,7 @@ export const toolbarHTML = () => `
           <div class="bulk" hidden role="group" aria-label="Edit selected regions">
             <strong class="count" aria-live="polite">0 selected</strong>
             <label>Shape
-              <select name="bulk-shape"><option value="">keep</option><option value="rect">rect</option><option value="circle">circle</option><option value="container">container</option></select>
+              <select name="bulk-shape"><option value="">keep</option><option value="rect">rect</option><option value="circle">circle</option><option value="wedge">wedge</option><option value="container">container</option></select>
             </label>
             <label>Role <select name="bulk-role"><option value="">keep</option>${roleOptions()}</select></label>
             <label>Level <input type="number" name="bulk-level" min="1" step="1" placeholder="keep"></label>
