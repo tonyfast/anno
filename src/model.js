@@ -3,10 +3,10 @@ import { ROLES } from "./roles.js";
 // Region model: { shape, x, y, w, h, label, children } with fractions (0..1)
 // of the parent region (or of the image for top-level regions).
 export const insideRegion = (r, px, py) => {
-  if (r.shape === "circle" || r.shape === "wedge") {
+  if (r.shape === "circle") {
     const dx = (px - (r.x + r.w / 2)) / (r.w / 2);
     const dy = (py - (r.y + r.h / 2)) / (r.h / 2);
-    return insideRound(r, dx, dy);
+    return dx * dx + dy * dy <= 1;
   }
   if (r.shape === "container") return false;
   return px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h;
@@ -25,58 +25,21 @@ export const wrapAngle = (deg) => {
   return +(a > 180 ? a - 360 : a).toFixed(2);
 };
 
-export const positiveAngle = (deg) => ((deg % 360) + 360) % 360;
-export const wedgeDefaults = () => ({ startAngle: 0, sweepAngle: 90 });
-export const validWedge = (r) => Number.isFinite(r.startAngle) && Number.isFinite(r.sweepAngle) &&
-  r.sweepAngle > 0 && r.sweepAngle <= 360;
-const insideRound = (r, dx, dy) => {
-  if (dx * dx + dy * dy > 1 + 1e-12) return false;
-  if (r.shape !== "wedge" || r.sweepAngle === 360 || Math.hypot(dx, dy) < 1e-12) return true;
-  const angle = positiveAngle(Math.atan2(dx, -dy) * 180 / Math.PI);
-  return positiveAngle(angle - r.startAngle) <= r.sweepAngle + 1e-9;
-};
-
-// Coordinates in the ellipse's unit box, with zero at twelve o'clock.
-export const wedgePoint = (angle) => {
-  const radians = angle * Math.PI / 180;
-  return [0.5 + 0.5 * Math.sin(radians), 0.5 - 0.5 * Math.cos(radians)];
-};
-export const wedgePoints = (r) => {
-  const steps = Math.max(1, Math.ceil(64 * r.sweepAngle / 360));
-  const arc = Array.from({ length: steps + 1 }, (_, i) => wedgePoint(r.startAngle + r.sweepAngle * i / steps));
-  return r.sweepAngle === 360 ? arc.slice(0, -1) : [[0.5, 0.5], ...arc];
-};
-export const wedgeClip = (r) => `polygon(${wedgePoints(r).map(([x, y]) => `${x * 100}% ${y * 100}%`).join(",")})`;
-export const wedgePath = (r, x = 0, y = 0, w = 1, h = 1) => {
-  const at = (a) => {
-    const [u, v] = wedgePoint(a);
-    return `${x + u * w} ${y + v * h}`;
-  };
-  const start = at(r.startAngle);
-  const rx = w / 2, ry = h / 2;
-  if (r.sweepAngle === 360) {
-    return `M ${start} A ${rx} ${ry} 0 1 1 ${at(r.startAngle + 180)} A ${rx} ${ry} 0 1 1 ${start} Z`;
-  }
-  return `M ${x + w / 2} ${y + h / 2} L ${start} A ${rx} ${ry} 0 ${r.sweepAngle > 180 ? 1 : 0} 1 ${at(r.startAngle + r.sweepAngle)} Z`;
-};
-
 // Only rectangles rotate; a circle keeps its axis-aligned box.
 export const isContainer = (r) => r.shape === "container";
-export const rotationOf = (r) => (r.shape !== "rect" ? 0 : wrapAngle(r.rotation));
+export const rotationOf = (r) => (r.shape === "circle" || isContainer(r) ? 0 : wrapAngle(r.rotation));
 
 // A container has no box of its own: it spans its parent and only groups its children (a `main`, a `feed`, a `list`).
 export const normalize = (r) => {
   const num = (v, d) => (Number.isFinite(+v) ? Math.min(1, Math.max(0, +v)) : d);
   const container = isContainer(r);
-  if (r.shape === "wedge" && !validWedge(r)) throw new Error("A wedge needs finite startAngle and sweepAngle greater than 0 and at most 360.");
   return {
-    shape: container ? "container" : ["circle", "wedge"].includes(r.shape) ? r.shape : "rect",
+    shape: container ? "container" : r.shape === "circle" ? "circle" : "rect",
     role: ROLES.includes(r.role) ? r.role : "group",
     ...(container
       ? { x: 0, y: 0, w: 1, h: 1 }
       : { x: num(r.x, 0), y: num(r.y, 0), w: Math.max(num(r.w, 1), 0.001), h: Math.max(num(r.h, 1), 0.001) }),
-    ...(r.shape === "wedge" ? { startAngle: positiveAngle(r.startAngle), sweepAngle: r.sweepAngle } : {}),
-    ...(r.shape !== "circle" && r.shape !== "wedge" && !container && wrapAngle(r.rotation) ? { rotation: wrapAngle(r.rotation) } : {}),
+    ...(r.shape !== "circle" && !container && wrapAngle(r.rotation) ? { rotation: wrapAngle(r.rotation) } : {}),
     label: typeof r.label === "string" ? r.label : "",
     ...(r.labelFormat === "html" ? { labelFormat: "html" } : {}),
     tags: cleanTags(r.tags),
@@ -108,7 +71,6 @@ export const strip = (r) => ({
   role: r.role || "group",
   x: +r.x.toFixed(4), y: +r.y.toFixed(4), w: +r.w.toFixed(4), h: +r.h.toFixed(4),
   ...(rotationOf(r) ? { rotation: rotationOf(r) } : {}),
-  ...(r.shape === "wedge" ? { startAngle: r.startAngle, sweepAngle: r.sweepAngle } : {}),
   label: r.label,
   ...(r.labelFormat === "html" ? { labelFormat: "html" } : {}),
   ...(cleanTags(r.tags).length ? { tags: cleanTags(r.tags) } : {}),
@@ -153,9 +115,9 @@ export const cornersOf = (box) => [[0, 0], [1, 0], [1, 1], [0, 1]]
 const insideBox = (region, box, p) => {
   const q = apply(invert(box.m), p.x, p.y);
   if (region.shape === "container") return false;
-  if (region.shape === "circle" || region.shape === "wedge") {
+  if (region.shape === "circle") {
     const dx = (q.x - (box.x + box.w / 2)) / (box.w / 2), dy = (q.y - (box.y + box.h / 2)) / (box.h / 2);
-    return insideRound(region, dx, dy);
+    return dx * dx + dy * dy <= 1;
   }
   return q.x >= box.x && q.x <= box.x + box.w && q.y >= box.y && q.y <= box.y + box.h;
 };

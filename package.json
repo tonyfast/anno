@@ -9,8 +9,7 @@
     "test": "node --test"
   },
   "dependencies": {
-    "dompurify": "^3.2.7",
-    "polygon-clipping": "^0.15.7"
+    "dompurify": "^3.2.7"
   },
   "devDependencies": {
     "esbuild": "^0.25.0",

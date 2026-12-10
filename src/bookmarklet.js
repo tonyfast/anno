@@ -6,7 +6,7 @@ import { css, el, markCurrent, pct, describeEl } from "./dom.js";
 import { ROLE_GROUPS, ROLES, fillRoleSelect, roleOptions } from "./roles.js";
 import {
   cleanTags, normalize, sessionSources, sessionRegion, persistentRegions, heightOf, contains, strip,
-  rotationOf, wrapAngle, hitRegion, localPoint, isContainer, positiveAngle, wedgeDefaults, wedgePoint, wedgePath, wedgeClip,
+  rotationOf, wrapAngle, hitRegion, localPoint, isContainer,
 } from "./model.js";
 import {
   replacedSelector, idBase, stableId, NO_CHILDREN, isReplaced, cssPath, selectorsFor, candidateNode, entryNode,
@@ -79,8 +79,6 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
   let editLabelSize = 12;
   let onChange = () => {};
   let onSaved = () => {};
-  let wedgeParent = "root";
-  let wedgeMessage = () => {};
 
   const createLayer = (img, ident) => {
     // A container hosts its own overlay and covers all of its content (including scrolled content);
@@ -210,7 +208,6 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
             margin: "0",
             padding: "0",
             ...(rotationOf(region) ? { transform: `rotate(${rotationOf(region)}deg)`, transformOrigin: "50% 50%" } : {}),
-            ...(reading && region.shape === "wedge" ? { clipPath: wedgeClip(region) } : {}),
             pointerEvents: !container && (reading || isCurrent) ? "auto" : "none",
             // The current region is resizable with CSS `resize`; its size is read back into the model.
             ...(isCurrent && !container
@@ -230,28 +227,12 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
         node.appendChild(el("div", { "data-anno-shape": "" }, {
           position: "absolute",
           inset: "0",
-          boxShadow: region.shape === "wedge" ? "none" : container ? (isCurrent ? `inset 0 0 0 2px ${color}` : "none") : `inset 0 0 0 2px ${color}`,
+          boxShadow: container ? (isCurrent ? `inset 0 0 0 2px ${color}` : "none") : `inset 0 0 0 2px ${color}`,
           borderRadius: region.shape === "circle" ? "50%" : "2px",
-          background: isCurrent && !container && region.shape !== "wedge" ? `${color}33` : "transparent",
+          background: isCurrent && !container ? `${color}33` : "transparent",
           ...(container && isCurrent ? { outline: `2px dashed ${color}`, outlineOffset: "-2px", boxShadow: "none" } : {}),
           pointerEvents: "none",
         }));
-        if (region.shape === "wedge") {
-          const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-          svg.setAttribute("viewBox", "0 0 1 1");
-          svg.setAttribute("preserveAspectRatio", "none");
-          svg.setAttribute("aria-hidden", "true");
-          svg.setAttribute("data-anno-shape", "");
-          css(svg, { position: "absolute", inset: "0", width: "100%", height: "100%", overflow: "visible", pointerEvents: "none" });
-          const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-          path.setAttribute("d", wedgePath(region));
-          path.setAttribute("fill", isCurrent ? `${color}33` : "none");
-          path.setAttribute("stroke", color);
-          path.setAttribute("stroke-width", "2");
-          path.setAttribute("vector-effect", "non-scaling-stroke");
-          svg.appendChild(path);
-          node.appendChild(svg);
-        }
         if (isCurrent && !container) {
           const handle = el("div", { "data-anno-handle": "", "aria-hidden": "true", title: "Drag to move (or drag its edge, or Alt-drag anywhere)" }, {
             position: "absolute", right: "3px", top: "3px", width: "18px", height: "18px", boxSizing: "border-box",
@@ -268,17 +249,6 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
             });
             spin.textContent = "↻";
             node.appendChild(spin);
-          }
-          if (region.shape === "wedge") {
-            for (const [which, angle] of [["start", region.startAngle], ["end", region.startAngle + region.sweepAngle]]) {
-              const [x, y] = wedgePoint(angle);
-              const handle = el("div", { "data-anno-angle": which, "aria-hidden": "true", title: `Drag wedge ${which} angle` }, {
-                position: "absolute", left: pct(x), top: pct(y), width: "16px", height: "16px",
-                transform: "translate(-50%, -50%)", borderRadius: "50%", background: color,
-                border: "2px solid white", boxSizing: "border-box", cursor: "crosshair", pointerEvents: "auto", touchAction: "none",
-              });
-              node.appendChild(handle);
-            }
           }
         }
         markCurrent(node, isCurrent);
@@ -327,13 +297,7 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
         state.nodes.set(region, node);
         nodeRegion.set(node, region);
         if (isCurrent && !container) watchResize(region, node, host);
-        if (region.shape === "wedge" && region.children.length) {
-          const children = el("div", { "data-anno-children": "" }, {
-            position: "absolute", inset: "0", clipPath: wedgeClip(region), pointerEvents: "none",
-          });
-          node.appendChild(children);
-          region.children.forEach((c) => walk(c, children, depth + 1));
-        } else region.children.forEach((c) => walk(c, node, depth + 1));
+        region.children.forEach((c) => walk(c, node, depth + 1));
       };
       root.children.forEach((r) => walk(r, layer, 0));
       fitLabels();
@@ -386,8 +350,7 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
       try {
         const list = JSON.parse(json);
         return Array.isArray(list) ? list.map(normalize) : null;
-      } catch (error) {
-        if (json && json !== "null") console.error("anno: could not load regions:", error);
+      } catch {
         return null;
       }
     };
@@ -439,68 +402,16 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
     };
 
     let drag = null;
-    let wedgeDraft = null;
-    const cancelWedge = () => {
-      if (!wedgeDraft && !drag?.wedge) return false;
-      if (wedgeDraft?.region) {
-        const index = wedgeDraft.list.indexOf(wedgeDraft.region);
-        if (index >= 0) wedgeDraft.list.splice(index, 1);
-      }
-      wedgeDraft = null;
-      drag = null;
-      wedgeMessage("");
-      render();
-      return true;
-    };
-    state.cancelWedge = cancelWedge;
-    const angleAt = (e, path) => {
-      const p = toLocal(e, path);
-      return positiveAngle(Math.atan2(p.x - 0.5, 0.5 - p.y) * 180 / Math.PI);
-    };
-    const sweepBetween = (start, end) => {
-      const sweep = positiveAngle(end - start);
-      return sweep < 1e-7 ? 360 : sweep;
-    };
-    const renderWedgeDraft = () => {
-      wedgeDraft.list.push(wedgeDraft.region);
-      try { fromTableDo(() => render()); } finally { wedgeDraft.list.pop(); }
-    };
-    const updateWedgeEnd = (e) => {
-      if (!wedgeDraft?.region) return;
-      const r = wedgeDraft.region;
-      r.sweepAngle = sweepBetween(r.startAngle, angleAt(e, [...wedgeDraft.path, r]));
-      renderWedgeDraft();
-    };
     layer.addEventListener("pointerdown", (e) => {
       if (reading || !active || e.button !== 0 || e.target.closest("[contenteditable]")) return;
-      if (wedgeDraft) {
-        e.preventDefault();
-        e.stopPropagation();
-        updateWedgeEnd(e);
-        const region = wedgeDraft.region;
-        wedgeDraft.list.push(region);
-        wedgeDraft = null;
-        wedgeMessage("");
-        select(region);
-        state.save();
-        editLabel(state, region);
-        return;
-      }
       const cur = currentPoint(e);
-      if (cur && !e.target.closest?.("[data-anno-angle]") && cur.px > cur.w - 18 && cur.px <= cur.w + 2 && cur.py > cur.h - 18 && cur.py <= cur.h + 2) return;
+      if (cur && cur.px > cur.w - 18 && cur.px <= cur.w + 2 && cur.py > cur.h - 18 && cur.py <= cur.h + 2) return;
       e.preventDefault();
       e.stopPropagation();
       document.activeElement?.blur?.();
       const p = layerPoint(e);
       const deepest = hit(p.x, p.y);
 
-      const angleHandle = e.target.closest?.("[data-anno-angle]");
-      if (selected && angleHandle && selected.shape === "wedge") {
-        drag = { angle: selected, which: angleHandle.dataset.annoAngle, end: selected.startAngle + selected.sweepAngle,
-          originalStart: selected.startAngle, originalSweep: selected.sweepAngle, moved: false };
-        layer.setPointerCapture(e.pointerId);
-        return;
-      }
       // Rotating: drag the round handle on the current rectangle.
       if (selected && e.target.closest?.("[data-anno-rotate]")) {
         drag = { spin: selected, parentPath: parentPathOf(selected), sx: e.clientX, sy: e.clientY, moved: false };
@@ -510,33 +421,12 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
 
       // Moving: grab the handle or the edge of the current region, or Alt-drag any region.
       let mover = null;
-      if (selected && state.nodes.has(selected) && (e.target.closest?.("[data-anno-handle]") || (tool !== "wedge" && onEdge(e)))) mover = selected;
+      if (selected && state.nodes.has(selected) && (e.target.closest?.("[data-anno-handle]") || onEdge(e))) mover = selected;
       else if (e.altKey && deepest) mover = deepest;
       if (mover) {
         if (mover !== selected) select(mover);
         const parentPath = parentPathOf(mover);
         drag = { move: mover, parentPath, start: toLocal(e, parentPath), sx: e.clientX, sy: e.clientY, ox: mover.x, oy: mover.y, moved: false };
-        layer.setPointerCapture(e.pointerId);
-        return;
-      }
-      if (tool === "wedge") {
-        if (wedgeParent === "selected" && (!selected || !state.nodes.has(selected))) {
-          wedgeMessage("Select a parent region on this target first, or choose Target root.");
-          return;
-        }
-        const path = wedgeParent === "selected" ? pathTo(selected) : [];
-        if (path.length >= MAX_LEVEL) {
-          wedgeMessage(`A wedge cannot be nested deeper than ${MAX_LEVEL} levels.`);
-          return;
-        }
-        const start = toLocal(e, path);
-        if (start.x <= 0 || start.x >= 1 || start.y <= 0 || start.y >= 1) {
-          wedgeMessage("The center must be inside the chosen parent.");
-          return;
-        }
-        const list = path.length ? path[path.length - 1].children : root.children;
-        drag = { wedge: true, path, list, start, sx: e.clientX, sy: e.clientY };
-        wedgeMessage("Drag from the center to the first arc endpoint.");
         layer.setPointerCapture(e.pointerId);
         return;
       }
@@ -574,49 +464,7 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
 
     layer.addEventListener("pointermove", (e) => {
       if (!drag) {
-        if (wedgeDraft) {
-          updateWedgeEnd(e);
-          return;
-        }
         layer.style.cursor = active && (e.altKey || onEdge(e)) ? "move" : "";
-        return;
-      }
-      if (drag.wedge) {
-        const p = toLocal(e, drag.path), origin = drag.start;
-        const dx = (p.x - origin.x) * origin.w, dy = (p.y - origin.y) * origin.h;
-        const rawRadius = Math.hypot(dx, dy);
-        if (rawRadius < MIN_PX) return;
-        const limit = Math.min(origin.x * origin.w, (1 - origin.x) * origin.w, origin.y * origin.h, (1 - origin.y) * origin.h);
-        const radius = Math.min(rawRadius, limit);
-        if (radius < MIN_PX) {
-          wedgeMessage("The center is too close to the parent's edge.");
-          return;
-        }
-        if (!wedgeDraft) {
-          const region = { shape: "wedge", role: NEW_REGION_ROLE, x: 0, y: 0, w: 1, h: 1, ...wedgeDefaults(), label: "", children: [] };
-          const parent = drag.path[drag.path.length - 1];
-          if (parent?._annoSource) region._annoSource = parent._annoSource;
-          wedgeDraft = { region, path: drag.path, list: drag.list };
-        }
-        Object.assign(wedgeDraft.region, {
-          x: origin.x - radius / origin.w, y: origin.y - radius / origin.h,
-          w: 2 * radius / origin.w, h: 2 * radius / origin.h,
-          startAngle: positiveAngle(Math.atan2(dx, -dy) * 180 / Math.PI),
-        });
-        wedgeMessage(rawRadius > limit ? "Radius limited by parent. Release, then click the end ray; Esc cancels." : "Release, then click the end ray; Esc cancels.");
-        renderWedgeDraft();
-        return;
-      }
-      if (drag.angle) {
-        const r = drag.angle;
-        const angle = angleAt(e, pathTo(r));
-        if (drag.which === "start") {
-          r.startAngle = angle;
-          r.sweepAngle = sweepBetween(angle, drag.end);
-        } else r.sweepAngle = sweepBetween(r.startAngle, angle);
-        drag.moved = true;
-        fromTableDo(() => render());
-        syncBox(r);
         return;
       }
       if (drag.move) {
@@ -667,15 +515,6 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
       if (!drag) return;
       const d = drag;
       drag = null;
-      if (d.wedge) {
-        if (wedgeDraft) wedgeMessage("Move and click the end ray; Esc cancels.");
-        else wedgeMessage("Drag farther to create a wedge.");
-        return;
-      }
-      if (d.angle) {
-        if (d.moved) state.save();
-        return;
-      }
       if (d.move || d.spin) {
         if (d.moved) state.save();
         return;
@@ -683,14 +522,6 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
       select(d.region || d.found);
       if (d.region) editLabel(state, d.region);
       state.save();
-    });
-    layer.addEventListener("pointercancel", () => {
-      if (drag?.wedge) cancelWedge();
-      else if (drag) {
-        if (drag.angle) Object.assign(drag.angle, { startAngle: drag.originalStart, sweepAngle: drag.originalSweep });
-        drag = null;
-        render();
-      }
     });
 
     // Every region is a tab stop (outline order). Focusing one makes it the current region.
@@ -866,7 +697,7 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
 
   // Adds a default-sized region inside `parent`, or at the top level of `layer`.
   const addRegion = (layer, parent) => {
-    const region = { shape: tool, role: NEW_REGION_ROLE, x: 0.25, y: 0.25, w: 0.5, h: 0.5, ...(tool === "wedge" ? wedgeDefaults() : {}), label: "", children: [] };
+    const region = { shape: tool, role: NEW_REGION_ROLE, x: 0.25, y: 0.25, w: 0.5, h: 0.5, label: "", children: [] };
     if (parent?._annoSource) region._annoSource = parent._annoSource;
     (parent ? parent.children : layer.root.children).push(region);
     layer.save();
@@ -919,7 +750,7 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
   };
   // Rotation in degrees clockwise (rectangles only; 0 removes it).
   const setRotation = (region, deg) => {
-    if (region.shape !== "rect") return;
+    if (region.shape === "circle" || isContainer(region)) return;
     const a = wrapAngle(deg);
     if (a) region.rotation = a; else delete region.rotation;
   };
@@ -933,15 +764,7 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
     const spin = tr?.querySelector('input[name="rotation"]');
     if (spin) {
       spin.value = String(rotationOf(region));
-      spin.disabled = region.shape !== "rect";
-    }
-    const angles = tr?.querySelector("[data-wedge-fields]");
-    if (angles) {
-      angles.hidden = region.shape !== "wedge";
-      if (region.shape === "wedge") {
-        angles.querySelector('[name="startAngle"]').value = String(+region.startAngle.toFixed(2));
-        angles.querySelector('[name="sweepAngle"]').value = String(+region.sweepAngle.toFixed(2));
-      }
+      spin.disabled = region.shape === "circle" || isContainer(region);
     }
     for (const k of BOX_KEYS) {
       const input = tr?.querySelector(`input[name="${k}"]`);
@@ -950,8 +773,6 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
   };
   // A container has no box of its own: it always spans its parent.
   const setShape = (region, shape) => {
-    if (shape === "wedge" && region.shape !== "wedge") Object.assign(region, wedgeDefaults());
-    if (shape !== "wedge") { delete region.startAngle; delete region.sweepAngle; }
     region.shape = shape;
     if (shape === "container") Object.assign(region, { x: 0, y: 0, w: 1, h: 1 });
     if (shape !== "rect") delete region.rotation;
@@ -1106,7 +927,7 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
   const addSiblingAfter = (region) => {
     const loc = locate(region);
     if (!loc) return;
-    const sibling = { shape: tool, role: NEW_REGION_ROLE, x: 0.25, y: 0.25, w: 0.5, h: 0.5, ...(tool === "wedge" ? wedgeDefaults() : {}), label: "", children: [] };
+    const sibling = { shape: tool, role: NEW_REGION_ROLE, x: 0.25, y: 0.25, w: 0.5, h: 0.5, label: "", children: [] };
     const parent = loc.chain[loc.chain.length - 2];
     if (parent?._annoSource) sibling._annoSource = parent._annoSource;
     loc.list.splice(loc.list.indexOf(region) + 1, 0, sibling);
@@ -1226,7 +1047,7 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
     snap.flatMap((json) => {
       const out = [];
       const walk = (list, d) => list.forEach((r) => {
-        out.push({ d, label: r.label, labelFormat: r.labelFormat || "text", tags: (r.tags || []).join(), role: r.role, shape: r.shape, angles: r.shape === "wedge" ? [r.startAngle, r.sweepAngle].join() : "", box: [r.x, r.y, r.w, r.h].map((v) => +v.toFixed(4)).join() });
+        out.push({ d, label: r.label, labelFormat: r.labelFormat || "text", tags: (r.tags || []).join(), role: r.role, shape: r.shape, box: [r.x, r.y, r.w, r.h].map((v) => +v.toFixed(4)).join() });
         walk(r.children, d + 1);
       });
       walk(JSON.parse(json), 0);
@@ -1253,7 +1074,6 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
     if (x.role !== y.role) return { kind: "edit", text: `Role: ${y.role}` };
     if (x.tags !== y.tags) return { kind: "edit", text: `Tags: ${y.tags || "none"}` };
     if (x.shape !== y.shape) return { kind: "edit", text: `Shape: ${y.shape}` };
-    if (x.angles !== y.angles) return { kind: "edit", text: `Wedge angles: ${y.angles}` };
     return { kind: "edit", text: `Moved or resized “${(y.label || y.shape).slice(0, 24)}”` };
   };
 
@@ -1427,7 +1247,7 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
         const dot = el("span", {}, { background: depthColor(depth) });
         dot.className = "dot";
         const select = el("select", { name: "shape", "aria-label": `Shape of region ${rowRegions.length}` });
-        for (const v of ["rect", "circle", "wedge", "container"]) {
+        for (const v of ["rect", "circle", "container"]) {
           const o = el("option", { value: v });
           o.textContent = v;
           o.selected = r.shape === v;
@@ -1456,17 +1276,6 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
           dot,
           select,
         );
-        const angles = el("span", { "data-wedge-fields": "" });
-        angles.hidden = r.shape !== "wedge";
-        for (const [name, title, value] of [["startAngle", "Start angle", r.startAngle], ["sweepAngle", "Sweep angle", r.sweepAngle]]) {
-          const label = el("label");
-          label.textContent = `${title}° `;
-          const input = el("input", { type: "number", name, step: "any", "aria-label": `${title} of region ${rowRegions.length}, degrees clockwise`, ...(name === "sweepAngle" ? { min: "0.000001", max: "360" } : {}) });
-          input.value = String(value ?? "");
-          label.appendChild(input);
-          angles.appendChild(label);
-        }
-        shape.appendChild(angles);
         const roleCell = cell("", "rol");
         const roleSelect = el("select", { name: "role", "aria-label": `Role of region ${rowRegions.length}` });
         fillRoleSelect(roleSelect, r.role || "group");
@@ -1506,7 +1315,7 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
           "aria-label": `Rotation of region ${rowRegions.length}, degrees clockwise`,
         });
         rot.value = String(rotationOf(r));
-        if (r.shape !== "rect") rot.disabled = true;
+        if (r.shape === "circle" || isContainer(r)) rot.disabled = true;
         rotCell.appendChild(rot);
         const actions = cell("", "act");
         for (const [act, text, title] of [["focus", "⌖", "Focus this region in the overlay"], ["add-child", "+", "Add a nested region"], ["duplicate", "⧉", "Duplicate region and its children"], ["remove", "✕", "Remove region and its children"]]) {
@@ -1665,15 +1474,6 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
       if (!Number.isFinite(v)) return;
       setRotation(region, v);
     }
-    else if (e.target.name === "startAngle" || e.target.name === "sweepAngle") {
-      const v = e.target.valueAsNumber;
-      if (!Number.isFinite(v) || (e.target.name === "sweepAngle" && (v <= 0 || v > 360))) {
-        e.target.setCustomValidity("Enter a finite angle; sweep must be greater than 0 and at most 360 degrees.");
-        return;
-      }
-      e.target.setCustomValidity("");
-      region[e.target.name] = e.target.name === "startAngle" ? positiveAngle(v) : v;
-    }
     else if (e.target.name === "role") region.role = e.target.value;
     else if (BOX_KEYS.includes(e.target.name)) {
       const v = e.target.valueAsNumber / 100;
@@ -1692,10 +1492,6 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
       e.target.value = String(+(region[e.target.name] * 100).toFixed(1));
     } else if (e.target.name === "rotation") {
       e.target.value = String(rotationOf(region));
-    } else if (e.target.name === "startAngle" || e.target.name === "sweepAngle") {
-      if (!e.target.checkValidity()) e.target.reportValidity();
-      e.target.setCustomValidity("");
-      e.target.value = String(+region[e.target.name].toFixed(2));
     } else if (e.target.name === "level") {
       const keepFocus = levelKey;
       levelKey = false;
@@ -1878,9 +1674,7 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
     if (!b) return;
     if (b.dataset.exportAction) return handleExport(shadow, b);
     if (b.dataset.tool) {
-      layers.forEach((l) => l.cancelWedge());
       tool = b.dataset.tool;
-      shadow.querySelector("[data-wedge-parent-control]").hidden = tool !== "wedge";
       shadow.querySelectorAll("[data-tool]").forEach((t) => t.setAttribute("aria-pressed", String(t === b)));
     } else if (b.dataset.act === "read") setReading(true);
     else if (b.dataset.act === "pick") togglePick();
@@ -1894,11 +1688,6 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
     } else if (b.dataset.act === "hide") toggle();
     else if (b.dataset.act === "close") destroy();
   });
-  shadow.querySelector("[data-wedge-parent]").addEventListener("change", (e) => {
-    layers.forEach((l) => l.cancelWedge());
-    wedgeParent = e.target.value;
-  });
-  wedgeMessage = (message) => { shadow.querySelector("[data-wedge-status]").textContent = message; };
   document.documentElement.appendChild(host);
 
   // Move the toolbar by dragging or with arrow keys on the grip; keep it on screen and remember it.
@@ -2051,17 +1840,11 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
       if (e.key === "Escape" && pinned) togglePin(pinned);
       return;
     }
-    if (e.key === "Escape" && layers.some((l) => l.cancelWedge())) {
-      e.preventDefault();
-      e.stopPropagation();
-      return;
-    }
     const t = e.composedPath()[0];
     const typing = t.isContentEditable || t.tagName === "TEXTAREA" || (t.tagName === "INPUT" && t.type !== "checkbox");
     // In text fields the browser's own undo handles typing, which then flows into the history.
     if (active && !typing && (e.ctrlKey || e.metaKey) && !e.altKey) {
       const k = e.key.toLowerCase();
-      if (k === "z" || k === "y") layers.forEach((l) => l.cancelWedge());
       if (k === "z") { e.preventDefault(); return e.shiftKey ? redo() : undo(); }
       if (k === "y") { e.preventDefault(); return redo(); }
     }
@@ -2071,14 +1854,8 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
     } else if (e.key === "Escape") select(null);
   };
   document.addEventListener("keydown", onKey, true);
-  const onWedgeOutside = (e) => {
-    const path = e.composedPath();
-    layers.forEach((l) => { if (!path.includes(l.layer)) l.cancelWedge(); });
-  };
-  document.addEventListener("pointerdown", onWedgeOutside, true);
 
   const toggle = () => {
-    layers.forEach((l) => l.cancelWedge());
     active = !active;
     layers.forEach((l) => css(l.layer, { display: active ? "" : "none" }));
     css(panel, { display: active ? "" : "none" });
@@ -2092,7 +1869,6 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
     stopPick();
     toolbarObserver.disconnect();
     layers.forEach((l) => {
-      l.cancelWedge();
       l.observer.disconnect();
       l.svgObserver?.disconnect();
       l.fitObserver.disconnect();
@@ -2100,7 +1876,6 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
       if (l.restorePosition) l.restorePosition.style.position = "";
     });
     document.removeEventListener("keydown", onKey, true);
-    document.removeEventListener("pointerdown", onWedgeOutside, true);
     removeEventListener("resize", onResize);
     removeEventListener("pagehide", flushOnHide);
     storage.flush();
@@ -2275,7 +2050,6 @@ import { focusCSS, importControls, toolbarHTML, readerHTML } from "./templates.j
   };
   const setReading = (on) => {
     if (on === reading) return;
-    layers.forEach((l) => l.cancelWedge());
     reading = on;
     selected = null;
     pinned = null;
